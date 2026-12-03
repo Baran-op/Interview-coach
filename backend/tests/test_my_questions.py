@@ -3,7 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import brain, db, feedback, main, my_questions
+from backend import brain, db, drill, feedback, main, my_questions
 from backend.tests.golden.fixtures import CONSULTANT, HISTORY, MY_QUESTIONS
 from backend.tests.test_format import STATIONS
 
@@ -189,3 +189,16 @@ def test_custom_left_out_of_history_and_partial(client):
     assert s[2]["by_category"] == {"case": {"average": 5.0, "answers": 2}}
     hist = db.pack_report_history(pack["id"])
     assert len(hist) == 1 and [a["question"] for a in hist[0]["answers"]] == ["Q0", "Q2", "Q4"]
+
+
+# ------------------------------------------------------------ step 7 --- #
+
+def test_drill_lists_my_questions_first():
+    pack = {**CONSULTANT, "options": {**CONSULTANT["options"], "my_questions": MY_QUESTIONS}}
+    qs = drill.assemble_questions(pack, [], [])
+    assert [q["source"] for q in qs[:3]] == ["mine"] * 3
+    assert [(q["question"], q["category"], q["mode"]) for q in qs[:3]] == [
+        (m["text"], m["category"], m["mode"]) for m in MY_QUESTIONS]
+    assert all(q["source"] != "mine" for q in qs[3:]) and qs[0]["key"] == drill.question_key(MY_QUESTIONS[0]["text"])
+    # an old pack: nothing of its own
+    assert all(q["source"] != "mine" for q in drill.assemble_questions(CONSULTANT, [], []))
