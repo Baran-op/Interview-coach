@@ -346,6 +346,22 @@ details.answer > summary .chevron { margin-top: 4px; }
 details.better { margin-top: 10px; }
 details.better summary { cursor: pointer; font-size: 0.85rem; font-weight: 500; }
 details.better p { white-space: pre-wrap; background: var(--surface-2); border-left: 2px solid var(--text); padding: 10px 14px; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; margin: 8px 0 0; font-size: 0.9rem; }
+/* Stations: answers grouped under a station header, unscored questions (parts) nested inside each entry. */
+.station-group + .station-group { margin-top: 18px; }
+.station-group-head { display: flex; align-items: center; gap: 10px; margin: 14px 0 0; font-size: 0.95rem; }
+.badge.yours { flex: none; padding: 1px 8px; font-size: 0.7rem; margin-top: 1px; }
+.parts { margin-top: 12px; }
+.parts h4 { margin: 0 0 4px; font-weight: 600; }
+details.part { border-top: 1px solid var(--border); }
+details.part > summary { padding: 8px 0; gap: 10px; }
+details.part > summary .chevron { margin-left: auto; flex: none; }
+.part-title { font-size: 0.88rem; line-height: 1.45; }
+details.part[open] > :last-child { margin-bottom: 10px; }
+.final-result { margin: 14px 0 4px; padding: 12px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); }
+.final-result h3 { margin: 0 0 8px; }
+.final-result dl { display: grid; grid-template-columns: minmax(0, max-content) auto; gap: 4px 18px; margin: 0; font-variant-numeric: tabular-nums; }
+.final-result dt { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
+.final-result dd { margin: 0; }
 
 /* ---------- history ---------- */
 .history { display: flex; flex-direction: column; gap: 20px; }

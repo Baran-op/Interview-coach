@@ -232,6 +232,8 @@ export interface SessionInfo {
   pack: Pack | null
   turns: Turn[]
   report_status: ReportStatus | null
+  /** The brief snapshot taken at session start (JSON text), null for the standard interview. */
+  brief_json?: string | null
 }
 
 export interface SessionListItem {

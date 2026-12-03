@@ -5,7 +5,7 @@ import Tabs, { panelProps, type TabDef } from '../components/Tabs'
 import { getRecordMode } from '../audio/recorder'
 import VoiceTab from '../voice/VoiceTab'
 import { stopAllVoice } from '../voice/engine'
-import { api, categoryLabel, reportCriteria, FACE_FLAG_LABEL, FACE_MOMENT_LABEL, VOICE_FLAG_LABEL, faceTooltip, voiceTooltip, type AnswerDelivery, type FaceFlag, type FaceMoment, type HistorySession, type Pack, type ReportResponse, type SessionInfo, type Turn, type VoiceFlag } from '../api'
+import { api, categoryLabel, reportCriteria, FACE_FLAG_LABEL, FACE_MOMENT_LABEL, VOICE_FLAG_LABEL, faceTooltip, voiceTooltip, type AnswerDelivery, type AnswerFeedback, type AnswerPart, type Brief, type FaceFlag, type FaceMoment, type HistorySession, type Pack, type ReportResponse, type SessionInfo, type Turn, type VoiceFlag } from '../api'
 
 function clock(ms: number | null) {
   if (ms == null) return ''
@@ -175,6 +175,124 @@ export default function Review({ sessionId, onStart, tab = 'summary', q = null }
     { key: 'voice', label: 'Voice', href: reviewHash(sessionId, 'voice', q) },
   ]
 
+  const renderAnswer = (a: AnswerFeedback, i: number) => {
+    const at = turnTime(a.question_turn)
+    const avg = criteria.reduce((n, c) => n + (a.scores[c.key] ?? 0), 0) / criteria.length
+    return (
+      <details key={i} className="answer disclosure" open={i === 0 || undefined}>
+        <summary>
+          <span className="answer-n">{i + 1}</span>
+          <strong className="answer-title">{a.question}</strong>
+          {a.custom && (
+            <span className="badge yours" title="One of your own questions: scored, but not counted in the overall score">
+              Yours
+            </span>
+          )}
+          <span className="score-chip" title={`Average of the ${criteria.length} criteria`}>
+            {avg.toFixed(1)}
+          </span>
+          <Chevron />
+        </summary>
+        <div className="answer-tools">
+          {a.category && (
+            <span className="chip" title={a.competency || undefined}>
+              {categoryLabel(a.category, r!)}
+              {a.competency ? ` · ${a.competency}` : ''}
+            </span>
+          )}
+          {session.has_recording && at != null && (
+            <button className="small" onClick={() => seek(at)}>
+              ▶ Play from {clock(at)}
+            </button>
+          )}
+          <a className="button-link small" href={`#/drill/${session.pack_id}?q=${encodeURIComponent(a.question)}`}>
+            Practise this question
+          </a>
+          {a.question_turn != null && (
+            <a className="button-link small" href={reviewHash(sessionId, 'voice', i)}>
+              Voice ▸
+            </a>
+          )}
+        </div>
+        <div className="bars">
+          {criteria.map((c) => (
+            <FragmentBar key={c.key} label={c.name} value={a.scores[c.key] ?? 0} />
+          ))}
+        </div>
+        {a.delivery && <DeliveryTiles d={a.delivery} />}
+        {(a.delivery?.face?.moments?.length ?? 0) > 0 && (
+          <MomentList
+            moments={a.delivery!.face!.moments!}
+            canSeek={session.has_recording}
+            onSeek={seek}
+            note={avatarNote && i === firstMomentAnswer(r!.answers)}
+          />
+        )}
+        <p className="small">{a.answer_summary}</p>
+        {a.tips.length > 0 && (
+          <ul className="small">
+            {a.tips.map((t, j) => (
+              <li key={j}>{t}</li>
+            ))}
+          </ul>
+        )}
+        {a.better_answer && (
+          <details className="better">
+            <summary>A stronger answer</summary>
+            <p>{a.better_answer}</p>
+          </details>
+        )}
+        {(a.parts?.length ?? 0) > 0 && (
+          <div className="parts">
+            <h4 className="small muted">Questions in this station</h4>
+            {a.parts!.map((p, j) => renderPart(p, j))}
+          </div>
+        )}
+      </details>
+    )
+  }
+
+  /** One question inside a station: feedback without scores. */
+  const renderPart = (p: AnswerPart, j: number) => {
+    const at = turnTime(p.question_turn)
+    return (
+      <details key={j} className="part disclosure">
+        <summary>
+          <span className="part-title">{p.question}</span>
+          <Chevron />
+        </summary>
+        <div className="answer-tools">
+          {session.has_recording && at != null && (
+            <button className="small" onClick={() => seek(at)}>
+              ▶ Play from {clock(at)}
+            </button>
+          )}
+          <a className="button-link small" href={`#/drill/${session.pack_id}?q=${encodeURIComponent(p.question)}`}>
+            Practise this question
+          </a>
+        </div>
+        {p.answer_summary && <p className="small">{p.answer_summary}</p>}
+        {p.tips.length > 0 && (
+          <ul className="small">
+            {p.tips.map((t, k) => (
+              <li key={k}>{t}</li>
+            ))}
+          </ul>
+        )}
+        {p.better_answer && (
+          <details className="better">
+            <summary>A stronger answer</summary>
+            <p>{p.better_answer}</p>
+          </details>
+        )}
+      </details>
+    )
+  }
+
+  const names = stationNames(session.brief_json)
+  const grouped = r ? groupByStation(r.answers, names, criteria) : null
+  const hasCustom = !!r?.answers.some((a) => a.custom)
+
   const deleteSession = async () => {
     if (!window.confirm('Delete this session with its recording and report?')) return
     try {
@@ -237,6 +355,7 @@ export default function Review({ sessionId, onStart, tab = 'summary', q = null }
                   Partial: too few answers to count in trends
                 </span>
               )}
+              {hasCustom && <p className="muted small">Answers marked Yours are your own questions; they're scored but not counted in the overall score.</p>}
             </div>
             <div className="top-fixes">
               <h3>Top 3 things to fix</h3>
@@ -267,6 +386,20 @@ export default function Review({ sessionId, onStart, tab = 'summary', q = null }
                 </button>
               )}
             </div>
+            {grouped && (
+              <div className="final-result" role="group" aria-label="Final result">
+                <h3>Final result</h3>
+                <dl>
+                  <dt>Overall</dt>
+                  <dd>
+                    <strong>{r.overall_score.toFixed(1)}</strong> / 5
+                  </dd>
+                  {grouped.map((g) => (
+                    <FragmentScore key={g.key ?? '-'} name={g.name} score={g.score} />
+                  ))}
+                </dl>
+              </div>
+            )}
             {previous && <Comparison report={r} previous={previous} />}
 
             {(r.previous_fixes?.length ?? 0) > 0 && (
@@ -342,71 +475,17 @@ export default function Review({ sessionId, onStart, tab = 'summary', q = null }
       <div className={`review-body on-${tab} ${session.has_recording ? 'has-video' : ''} ${tab === 'answers' || tab === 'recording' ? '' : 'is-hidden'}`}>
         <section className={`card report answers-panel ${tab === 'answers' ? '' : 'is-hidden'}`} {...panelProps('review', 'answers')}>
           {!r && <p className="muted">{pending ? 'Writing your feedback… This usually takes under a minute.' : 'No report yet.'}</p>}
-          {r?.answers.map((a, i) => {
-            const at = turnTime(a.question_turn)
-            const avg = criteria.reduce((n, c) => n + (a.scores[c.key] ?? 0), 0) / criteria.length
-            return (
-              <details key={i} className="answer disclosure" open={i === 0 || undefined}>
-                <summary>
-                  <span className="answer-n">{i + 1}</span>
-                  <strong className="answer-title">{a.question}</strong>
-                  <span className="score-chip" title={`Average of the ${criteria.length} criteria`}>
-                    {avg.toFixed(1)}
-                  </span>
-                  <Chevron />
-                </summary>
-                <div className="answer-tools">
-                  {a.category && (
-                    <span className="chip" title={a.competency || undefined}>
-                      {categoryLabel(a.category, r)}
-                      {a.competency ? ` · ${a.competency}` : ''}
-                    </span>
-                  )}
-                  {session.has_recording && at != null && (
-                    <button className="small" onClick={() => seek(at)}>
-                      ▶ Play from {clock(at)}
-                    </button>
-                  )}
-                  <a className="button-link small" href={`#/drill/${session.pack_id}?q=${encodeURIComponent(a.question)}`}>
-                    Practise this question
-                  </a>
-                  {a.question_turn != null && (
-                    <a className="button-link small" href={reviewHash(sessionId, 'voice', i)}>
-                      Voice ▸
-                    </a>
-                  )}
-                </div>
-                <div className="bars">
-                  {criteria.map((c) => (
-                    <FragmentBar key={c.key} label={c.name} value={a.scores[c.key] ?? 0} />
-                  ))}
-                </div>
-                {a.delivery && <DeliveryTiles d={a.delivery} />}
-                {(a.delivery?.face?.moments?.length ?? 0) > 0 && (
-                  <MomentList
-                    moments={a.delivery!.face!.moments!}
-                    canSeek={session.has_recording}
-                    onSeek={seek}
-                    note={avatarNote && i === firstMomentAnswer(r.answers)}
-                  />
-                )}
-                <p className="small">{a.answer_summary}</p>
-                {a.tips.length > 0 && (
-                  <ul className="small">
-                    {a.tips.map((t, j) => (
-                      <li key={j}>{t}</li>
-                    ))}
-                  </ul>
-                )}
-                {a.better_answer && (
-                  <details className="better">
-                    <summary>A stronger answer</summary>
-                    <p>{a.better_answer}</p>
-                  </details>
-                )}
-              </details>
-            )
-          })}
+          {r && !grouped && r.answers.map(renderAnswer)}
+          {r && grouped && <p className="muted small">Each station is scored as a whole; the questions inside it get feedback without scores.</p>}
+          {r && grouped?.map((g) => (
+            <section key={g.key ?? '-'} className="station-group" aria-label={g.name}>
+              <h3 className="station-group-head">
+                <span>{g.name}</span>
+                {g.score != null && <span className="score-chip" title="Station score">{g.score.toFixed(1)}</span>}
+              </h3>
+              {g.items.map(({ a, i }) => renderAnswer(a, i))}
+            </section>
+          ))}
         </section>
 
         <section className={`card review-media ${tab === 'recording' ? '' : 'mini'}`} {...(tab === 'recording' ? panelProps('review', 'recording') : {})}>
@@ -502,7 +581,10 @@ function Delta({ label, now, before }: { label: string; now: number; before: num
 
 /** Change since the previous attempt at the same pack. */
 function Comparison({ report, previous }: { report: NonNullable<ReportResponse['report']>; previous: HistorySession }) {
-  const avg = (c: string) => report.answers.reduce((n, a) => n + (a.scores[c] ?? 0), 0) / report.answers.length
+  // Your own questions are left out of the overall score, so leave them out here too (unless they are all there is).
+  const own = report.answers.filter((a) => !a.custom)
+  const counted = own.length ? own : report.answers
+  const avg = (c: string) => counted.reduce((n, a) => n + (a.scores[c] ?? 0), 0) / counted.length
   return (
     <div className="compare">
       <div className="muted small">
@@ -626,4 +708,54 @@ function DeliveryTiles({ d }: { d: AnswerDelivery }) {
       ))}
     </div>
   )
+}
+
+function FragmentScore({ name, score }: { name: string; score: number | null }) {
+  return (
+    <>
+      <dt>{name}</dt>
+      <dd>{score != null ? `${score.toFixed(1)} / 5` : '–'}</dd>
+    </>
+  )
+}
+
+/** Station key -> name from the session's brief snapshot ({} when there is none or it can't be read). */
+function stationNames(briefJson: string | null | undefined): Record<string, string> {
+  if (!briefJson) return {}
+  try {
+    const b = JSON.parse(briefJson) as Partial<Brief>
+    return Object.fromEntries((b.format?.stations ?? []).map((st) => [st.key, st.name]))
+  } catch {
+    return {}
+  }
+}
+
+interface StationGroup {
+  key: string | null
+  name: string
+  /** Average of the station's scored entries (own questions left out unless they are all there is). */
+  score: number | null
+  items: { a: AnswerFeedback; i: number }[]
+}
+
+/** The answers grouped under their stations, in order of first appearance; null when no answer has a station. */
+function groupByStation(answers: AnswerFeedback[], names: Record<string, string>, criteria: { key: string }[]): StationGroup[] | null {
+  if (!answers.some((a) => a.station)) return null
+  const groups: StationGroup[] = []
+  answers.forEach((a, i) => {
+    const key = a.station || null
+    let g = groups.find((x) => x.key === key)
+    if (!g) {
+      g = { key, name: key ? names[key] ?? key : 'Other questions', score: null, items: [] }
+      groups.push(g)
+    }
+    g.items.push({ a, i })
+  })
+  const avg = (a: AnswerFeedback) => criteria.reduce((n, c) => n + (a.scores[c.key] ?? 0), 0) / criteria.length
+  for (const g of groups) {
+    const counted = g.items.filter((x) => !x.a.custom)
+    const use = counted.length ? counted : g.items
+    g.score = use.length ? use.reduce((n, x) => n + avg(x.a), 0) / use.length : null
+  }
+  return groups
 }
