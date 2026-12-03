@@ -30,6 +30,7 @@ plus the coaching improvements and the voice and face delivery stats (Phase H, H
 Phase I in `PLAN-brief.md` (materials in, interview brief out, so any profession works) is built: I0-I6 and I8,
 plus I7's docs. I7's end-to-end check with two fictional packs (about 26 Claude requests) waits for the user's
 approval; tick I7 once it has run.
+`PLAN-improvement.md` (review of custom questions in the interview, per-question feedback inside stations, an in-app assistant; agent team + judge) is a plan only, nothing built; its build order starts with the 2-station "partial" bug.
 `PLAN-voice.md` (Voice tab in Review: pitch over time, flat stretches, advice in the same report request) is built, V0-V12.
 Still open: V3's calibration (you record 12 Drill answers, run `scripts.voice_windows`, listen, then set the constants in
 `voice.py` and flip `FLAT_PROVISIONAL` in `frontend/src/voice/TurnVoice.tsx`) and V13's end-to-end check on one real interview.
@@ -49,7 +50,7 @@ The frontend (Voice tab, graph, Drill graphs) has only been type-checked and bui
   (three.js + TalkingHead behind `AvatarController.say()`), `src/api.ts`, `src/index.css` (the whole design system).
 - `scripts/` hand-run tools. `python -m scripts.backfill_delivery` recomputes delivery (incl. voice and face) for stored reports and drill attempts from the saved WAVs (no Claude calls, idempotent). `python -m scripts.voice_windows` (V3, no Claude) reads every answer WAV, prints 10 s window-spread percentiles per answer/group, writes the 10 flattest and 10 liveliest windows as clips plus `calibration.csv` to `data/calibration/` for you to fill `flat_heard`; `--score [--yin 0.15,0.20]` scores candidate thresholds against your ears. `python -m scripts.rescore <session_id> --n 3` re-runs the report prompt on a stored transcript (not saved, spends n Claude requests) and prints the score spread; `python -m scripts.voice_stats [--json FILE]` prints voice stats for every saved answer WAV (calibration, H2; `--json` writes a before/after snapshot); `feedback.txt` has 1/3/5 anchors per criterion.
 - `data/` SQLite db, recordings and per-answer WAVs (`data/answers/<session>/<turn>.wav`) and drill answers (`data/answers/drill/<attempt>.wav`), git-ignored.
-- `SPEC.md` the original spec and milestones. `PLAN-brief.md` the interview-brief plan (Phase I) with its build-order checklist. `PLAN-voice.md` the voice-analysis plan with its build-order checklist.
+- `SPEC.md` the original spec and milestones. `PLAN-brief.md` the interview-brief plan (Phase I) with its build-order checklist. `PLAN-voice.md` the voice-analysis plan with its build-order checklist. `PLAN-improvement.md` the improvement review and build order.
 
 ## Commands
 
