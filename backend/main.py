@@ -46,6 +46,7 @@ from .brain import (
     SentenceSplitter,
     build_system_prompt,
     parse_tags,
+    queue_note,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -94,6 +95,8 @@ class LiveSession:
     plan: list[dict] = field(default_factory=list)
     station: int | None = None
     station_started_ms: int | None = None
+    # "Ask me this next" (POST /sessions/{id}/queue): sent with the next candidate message only, never stored.
+    queued: str | None = None
 
     def current_station(self, now_ms: int) -> tuple[int | None, int | None]:
         """(running station, when it started or None when inferred) via brain.current_station."""
@@ -996,12 +999,36 @@ async def take_turn(session_id: str, request: Request):
     if audio_bytes:
         asyncio.create_task(asyncio.to_thread(_save_answer_audio, session_id, turn_idx, audio_bytes))
     station, station_started = live.current_station(now_ms)
-    to_claude = time_note(live.options, live.started_at_ms, now_ms, station, live.plan, station_started) + answer
+    queued, live.queued = live.queued, None
+    to_claude = (time_note(live.options, live.started_at_ms, now_ms, station, live.plan, station_started)
+                 + queue_note(queued) + answer)
     return StreamingResponse(
         speak(session_id, live, live.brain.stream(to_claude),
               [{"type": "transcript", "text": answer, "stt_ms": stt_ms, "turn_idx": turn_idx}], t0),
         media_type="application/x-ndjson",
     )
+
+
+class QueueIn(BaseModel):
+    text: str = Field(..., min_length=1, max_length=300)
+
+
+@app.post("/sessions/{session_id}/queue")
+async def queue_question(session_id: str, body: QueueIn):
+    """Ask me this next: the interviewer gets `text` with your next answer only (never stored in the
+    transcript). A new one replaces the last. 404 for an unknown or not-live session, 409 once it has ended."""
+    live = LIVE.get(session_id)
+    if not live:
+        session = db.get_session(session_id)
+        if session and session.get("ended_at"):
+            raise HTTPException(409, "The interview has ended")
+        raise HTTPException(404, "Session is not active (ended, or the server restarted)")
+    text = " ".join(body.text.split())
+    if not text:
+        raise HTTPException(422, "Empty question")
+    live.queued = text
+    live.last_active = time.monotonic()
+    return {"queued": True}
 
 
 @app.post("/sessions/{session_id}/end")

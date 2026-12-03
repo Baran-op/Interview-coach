@@ -156,6 +156,15 @@ def time_note(opts: dict, started_at_ms: int, now_ms: int, station: int | None =
     return f"(Time: {used} of {minutes} min used.) "
 
 
+def queue_note(text: str | None) -> str:
+    """Prefix (after the time note) for the candidate's next message when they asked for a question from the
+    Interview page ("Ask me this next"); not stored in the transcript. Empty when nothing is queued."""
+    text = " ".join((text or "").split())
+    if not text:
+        return ""
+    return f"(Candidate's request: ask this as your next main question, in your own words: {text}) "
+
+
 STAGES = {
     "screen": (
         "This is a first-round screening call with a recruiter, about 15 to 20 minutes. Keep it light. "

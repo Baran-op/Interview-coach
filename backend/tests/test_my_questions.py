@@ -202,3 +202,55 @@ def test_drill_lists_my_questions_first():
     assert all(q["source"] != "mine" for q in qs[3:]) and qs[0]["key"] == drill.question_key(MY_QUESTIONS[0]["text"])
     # an old pack: nothing of its own
     assert all(q["source"] != "mine" for q in drill.assemble_questions(CONSULTANT, [], []))
+
+
+# ------------------------------------------------------------ step 8 --- #
+
+def test_queue_note():
+    assert brain.queue_note(None) == "" and brain.queue_note("  ") == ""
+    assert brain.queue_note(" Why  us? ") == (
+        "(Candidate's request: ask this as your next main question, in your own words: Why us?) ")
+
+
+class _FakeBrain:
+    def __init__(self):
+        self.sent = []
+
+    async def stream(self, text):
+        self.sent.append(text)
+        yield "[mine 1] [smile] Next question. "
+        yield "[nod] Go on."
+
+
+def test_queue_route_and_next_turn_only(client, monkeypatch):
+    monkeypatch.setattr(main.tts, "is_ready", lambda: False)
+    pack = db.create_pack({"title": "t", "jd": "j", "options": {"minutes": 20, "my_questions": [{"text": "Q"}]}})
+    sid = db.create_session(pack["id"])
+    assert client.post("/sessions/nope/queue", json={"text": "Q"}).status_code == 404
+    assert client.post(f"/sessions/{sid}/queue", json={"text": "Q"}).status_code == 404  # not live
+    fake = _FakeBrain()
+    live = main.LiveSession(brain=fake, voice="", stt_prompt="", options=pack["options"],
+                            started_at_ms=int(main.time.time() * 1000))
+    monkeypatch.setitem(main.LIVE, sid, live)
+    assert client.post(f"/sessions/{sid}/queue", json={"text": ""}).status_code == 422
+    assert client.post(f"/sessions/{sid}/queue", json={"text": "x" * 301}).status_code == 422
+    assert client.post(f"/sessions/{sid}/queue", json={"text": "Old one"}).json() == {"queued": True}
+    assert client.post(f"/sessions/{sid}/queue", json={"text": "Ask about  my thesis"}).json() == {"queued": True}
+    assert live.queued == "Ask about my thesis"
+
+    r = client.post(f"/sessions/{sid}/turn", json={"text": "My answer."})
+    assert r.status_code == 200
+    assert fake.sent[0] == ("(Time: 0 of 20 min used.) (Candidate's request: ask this as your next main question, "
+                            "in your own words: Ask about my thesis) My answer.")
+    assert live.queued is None
+    client.post(f"/sessions/{sid}/turn", json={"text": "Second."})
+    assert fake.sent[1] == "(Time: 0 of 20 min used.) Second."
+    turns = db.list_turns(sid)
+    assert all("thesis" not in t["text"] for t in turns)
+    # the interviewer's [mine 1] tag is stripped from speech and stored on its turn
+    assert [(t["speaker"], t["text"], t["mine"]) for t in turns[:2]] == [
+        ("candidate", "My answer.", None), ("interviewer", "Next question. Go on.", 1)]
+
+    main.LIVE.pop(sid)
+    db.end_session(sid)
+    assert client.post(f"/sessions/{sid}/queue", json={"text": "Q"}).status_code == 409
