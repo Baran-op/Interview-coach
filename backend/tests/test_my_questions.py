@@ -3,7 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import brain, db, main, my_questions
+from backend import brain, db, feedback, main, my_questions
 from backend.tests.golden.fixtures import CONSULTANT, HISTORY, MY_QUESTIONS
 from backend.tests.test_format import STATIONS
 
@@ -139,3 +139,53 @@ def test_turn_stores_mine(client):
     db.add_turn(sid, "interviewer", "Q", mine=2)
     db.add_turn(sid, "candidate", "A")
     assert [t["mine"] for t in db.list_turns(sid)] == [2, None]
+
+
+# ------------------------------------------------------------ step 6 --- #
+
+def _entry(qt, avg, category="behavioural"):
+    return {"question_turn": qt, "question": f"Q{qt}", "category": category, "average": avg,
+            "scores": {"relevance": avg, "structure": avg, "specificity": avg, "evidence": avg}}
+
+
+def _turns(mine_at):
+    return [{"idx": i, "speaker": "interviewer" if i % 2 == 0 else "candidate", "text": "x",
+             "mine": mine_at.get(i)} for i in range(10)]
+
+
+def test_mark_custom_and_overall():
+    report = {"answers": [_entry(0, 2), _entry(2, 4), _entry(4, 3), _entry(6, 5)], "overall_score": 3.5}
+    feedback.mark_custom(report, _turns({6: 2}))
+    assert report["answers"][3]["custom"] is True and report["answers"][3]["mine"] == 2
+    assert all("custom" not in a and "mine" not in a for a in report["answers"][:3])
+    assert report["overall_score"] == 3.0  # the custom 5 is left out
+    # every entry custom: the overall uses all of them
+    all_custom = {"answers": [_entry(0, 2), _entry(2, 4)], "overall_score": 3.0}
+    feedback.mark_custom(all_custom, _turns({0: 1, 2: 3}))
+    assert all_custom["overall_score"] == 3.0 and [a["mine"] for a in all_custom["answers"]] == [1, 3]
+
+
+def _save(pack_id, answers, started_at):
+    sid = db.create_session(pack_id)
+    with db.connect() as conn:
+        conn.execute("UPDATE sessions SET started_at = ?, ended_at = ? WHERE id = ?", (started_at, started_at + 1, sid))
+    db.set_report_pending(sid)
+    db.save_report(sid, {"answers": answers, "overall_score": 3, "top_fixes": []}, "md")
+    return sid
+
+
+def test_custom_left_out_of_history_and_partial(client):
+    pack = db.create_pack({"title": "t", "jd": "j"})
+    mine = {**_entry(6, 5, "case"), "custom": True, "mine": 1}
+    # 3 normal answers + 1 custom: not partial, custom out of trends and the interviewer's history
+    _save(pack["id"], [_entry(0, 2), _entry(2, 4), _entry(4, 3), mine], 1000)
+    # 2 normal + 1 custom: partial (the custom one does not count)
+    _save(pack["id"], [_entry(0, 2), _entry(2, 4), mine], 2000)
+    # only custom answers: partial
+    _save(pack["id"], [mine, {**mine, "question_turn": 8}], 3000)
+    s = db.pack_history(pack["id"])
+    assert [x["partial"] for x in s] == [False, True, True]
+    assert "case" not in s[0]["by_category"] and s[0]["criteria"]["relevance"] == 3.0
+    assert s[2]["by_category"] == {"case": {"average": 5.0, "answers": 2}}
+    hist = db.pack_report_history(pack["id"])
+    assert len(hist) == 1 and [a["question"] for a in hist[0]["answers"]] == ["Q0", "Q2", "Q4"]

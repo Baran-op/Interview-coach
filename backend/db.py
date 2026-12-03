@@ -632,6 +632,17 @@ def is_partial(scored_answers: int | None) -> bool:
     return scored_answers is not None and scored_answers < MIN_SCORED_ANSWERS
 
 
+def non_custom(answers: list[dict]) -> list[dict]:
+    """Report entries that count: answers to the candidate's own questions (`custom`) are left out."""
+    return [a for a in answers if not a.get("custom")]
+
+
+def counted_answers(answers: list[dict]) -> list[dict]:
+    """The entries behind a session's scores and trends: the non-custom ones, or all when every one is custom
+    (such a session is partial: `is_partial(len(non_custom(answers)))`)."""
+    return non_custom(answers) or list(answers)
+
+
 def _category_keys(report: dict | None) -> tuple[str, ...]:
     return tuple(c["key"] for c in brief_mod.report_rubric(report)["categories"])
 
@@ -665,8 +676,9 @@ def _session_summary(row: sqlite3.Row) -> dict:
         answers = report["answers"]
         rubric = brief_mod.report_rubric(report)  # the report's own criteria, not a fixed list
         d["criteria"] = {}
+        counted = counted_answers(answers)
         for c in rubric["criteria"]:
-            vals = [a["scores"][c["key"]] for a in answers if c["key"] in (a.get("scores") or {})]
+            vals = [a["scores"][c["key"]] for a in counted if c["key"] in (a.get("scores") or {})]
             d["criteria"][c["key"]] = round(sum(vals) / len(vals), 2) if vals else None
         d["criteria_hash"] = rubric["criteria_hash"]
         d["criteria_names"] = {c["key"]: c["name"] for c in rubric["criteria"]}
@@ -674,8 +686,8 @@ def _session_summary(row: sqlite3.Row) -> dict:
         d["filler_count"] = (report.get("filler_words") or {}).get("count")
         d["avg_answer_seconds"] = report.get("avg_answer_seconds")
         d["answers"] = len(answers)
-        d["partial"] = is_partial(len(answers))
-        d["by_category"] = category_averages(answers, _category_keys(report))
+        d["partial"] = is_partial(len(non_custom(answers)))
+        d["by_category"] = category_averages(counted, _category_keys(report))
         from .delivery import session_delivery  # late: delivery imports feedback, which imports db
 
         d["delivery_trend"] = session_delivery(answers)
@@ -727,7 +739,7 @@ def pack_report_history(pack_id: str, limit: int = 3, before: int | None = None)
         rows = conn.execute(sql, args).fetchall()
     for row in rows:
         report = json.loads(row["report_json"])
-        answers = report.get("answers") or []
+        answers = non_custom(report.get("answers") or [])
         if not answers or is_partial(len(answers)):
             continue
         allowed = _category_keys(report)
