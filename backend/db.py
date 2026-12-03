@@ -90,6 +90,19 @@ CREATE TABLE IF NOT EXISTS briefs (
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS assistant_changes (
+    id TEXT PRIMARY KEY,
+    pack_id TEXT NOT NULL,
+    kind TEXT NOT NULL,            -- pack | brief
+    summary TEXT NOT NULL,
+    diff_json TEXT NOT NULL,       -- [{field, before, after}] for the UI
+    before_json TEXT,              -- the pack snapshot / brief before (null: no brief)
+    after_json TEXT NOT NULL,
+    status TEXT NOT NULL,          -- proposed | applied | discarded | undone
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS assistant_changes_by_pack ON assistant_changes (pack_id, created_at);
 CREATE INDEX IF NOT EXISTS materials_by_pack ON materials (pack_id, position);
 CREATE INDEX IF NOT EXISTS attempts_by_question ON attempts (pack_id, question_key, created_at);
 """
@@ -422,6 +435,51 @@ def delete_pack(pack_id: str) -> list[str]:
         conn.execute("DELETE FROM briefs WHERE pack_id = ?", (pack_id,))
         conn.execute("DELETE FROM packs WHERE id = ?", (pack_id,))
     return paths
+
+
+# ----------------------------------------------------- assistant changes --- #
+
+def _change_row(row: sqlite3.Row) -> dict:
+    d = dict(row)
+    d["diff"] = json.loads(d.pop("diff_json"))
+    d["before"] = json.loads(d.pop("before_json")) if d["before_json"] else None
+    d["after"] = json.loads(d.pop("after_json"))
+    return d
+
+
+def add_assistant_change(change_id: str, pack_id: str, kind: str, summary: str, diff: list, before: dict | None,
+                         after: dict) -> dict:
+    now = _now_ms()
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO assistant_changes (id, pack_id, kind, summary, diff_json, before_json, after_json, status,"
+            " created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'proposed', ?, ?)",
+            (change_id, pack_id, kind, summary, json.dumps(diff), json.dumps(before) if before is not None else None,
+             json.dumps(after), now, now),
+        )
+    return get_assistant_change(change_id)
+
+
+def get_assistant_change(change_id: str) -> dict | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM assistant_changes WHERE id = ?", (change_id,)).fetchone()
+    return _change_row(row) if row else None
+
+
+def set_assistant_change_status(change_id: str, status: str) -> dict:
+    with connect() as conn:
+        conn.execute("UPDATE assistant_changes SET status = ?, updated_at = ? WHERE id = ?",
+                     (status, _now_ms(), change_id))
+    return get_assistant_change(change_id)
+
+
+def list_assistant_changes(pack_id: str | None = None, limit: int = 20) -> list[dict]:
+    sql, args = "SELECT * FROM assistant_changes", []
+    if pack_id:
+        sql, args = sql + " WHERE pack_id = ?", [pack_id]
+    with connect() as conn:
+        rows = conn.execute(sql + " ORDER BY created_at DESC LIMIT ?", (*args, limit)).fetchall()
+    return [_change_row(r) for r in rows]
 
 
 # ------------------------------------------------------------------ prep --- #

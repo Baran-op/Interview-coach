@@ -112,6 +112,9 @@ override flags itself, so the rule is to never give it those flags.)
 8. [x] **Ask-next queue.** The text reaches Claude on the next turn only, is never stored in turns, and the route returns 409
    once the session has ended.
 9. *(Later)* Brief version history and Undo on the Brief page.
-10. *(Later, optional)* Assistant Phase A, read-only.
+10. [x] **Assistant** — built wider than Phase A at the user's request ("with guard rails, such as no deleting"): reads
+    everything, edits packs, materials, own questions and brief fields, opens pages. No delete tool, no
+    report/score writes, frozen rubrics stay frozen, no built-in tools, no edits during a live interview; every edit is
+    a recorded change that is proposed (Apply/Discard) unless auto-apply is on, and can be undone (`backend/assistant.py`).
 
 After each step, update CLAUDE.md and README as the standing rules say.

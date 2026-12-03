@@ -614,7 +614,7 @@ async function errorFrom(res: Response): Promise<Error> {
 }
 
 /** POST and yield each line of the NDJSON response as it arrives. */
-async function* streamEvents(path: string, init: RequestInit): AsyncGenerator<InterviewEvent> {
+async function* streamEvents<T = InterviewEvent>(path: string, init: RequestInit): AsyncGenerator<T> {
   const res = await fetch(`/api${path}`, { method: 'POST', ...init })
   if (!res.ok || !res.body) throw await errorFrom(res)
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -626,11 +626,52 @@ async function* streamEvents(path: string, init: RequestInit): AsyncGenerator<In
     while ((nl = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, nl).trim()
       buf = buf.slice(nl + 1)
-      if (line) yield JSON.parse(line) as InterviewEvent
+      if (line) yield JSON.parse(line) as T
     }
     if (done) break
   }
-  if (buf.trim()) yield JSON.parse(buf) as InterviewEvent
+  if (buf.trim()) yield JSON.parse(buf) as T
+}
+
+// ------------------------------------------------------------ assistant --- //
+
+export interface AssistantChange {
+  id: string
+  pack_id: string
+  kind: 'pack' | 'brief'
+  summary: string
+  status: 'proposed' | 'applied' | 'discarded' | 'undone'
+  created_at: number
+  updated_at: number
+  diff: { field: string; before: string; after: string }[]
+}
+
+export interface AssistantMessage {
+  role: 'user' | 'assistant'
+  text: string
+}
+
+export type AssistantEvent =
+  | { type: 'text'; text: string }
+  | { type: 'change'; change: AssistantChange }
+  | { type: 'navigate'; hash: string }
+  | { type: 'error'; message: string }
+  | { type: 'done' }
+
+/** One chat message to the in-app assistant; yields its reply as it streams. */
+export function assistantChat(messages: AssistantMessage[], page: string, autoApply: boolean) {
+  return streamEvents<AssistantEvent>('/assistant', {
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messages, page, auto_apply: autoApply }),
+  })
+}
+
+export function assistantChangeAction(id: string, action: 'apply' | 'discard' | 'undo') {
+  return request<AssistantChange>(`/assistant/changes/${id}/${action}`, { method: 'POST' })
+}
+
+export function assistantChanges(packId?: string) {
+  return request<AssistantChange[]>(`/assistant/changes${packId ? `?pack_id=${encodeURIComponent(packId)}` : ''}`)
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {

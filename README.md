@@ -276,6 +276,28 @@ deletes the brief and goes back to today's standard interview.
   adds eye contact, flags and timed moments (time into the answer plus what you were saying, no play button: Drill records no video) to spoken attempts. If the camera is denied, Drill carries on without it.
 - The Markdown report download ends with the full, timestamped transcript.
 
+### The assistant
+
+An **Ask Claude** button sits at the bottom right of every page except the interview itself. The assistant can:
+- **read** your packs, briefs, reports, transcripts, history and drill questions, and answer questions about them
+  ("why did station 1 score 2?", "what should I practise next?");
+- **change** a pack: title, role, company, interview settings, add or edit materials, add or edit your own
+  questions, and edit the fields of its brief;
+- **open pages** for you (a pack's brief, a drill question, a review tab).
+
+Guard rails, enforced in the code rather than left to Claude:
+- **No deleting.** There is no delete tool; it can't empty a material or remove a material or question.
+- It can't change scores, reports, transcripts or recordings, start an interview, or write a report again.
+- It can't change the criteria or categories of a pack that has a scored session (only you can, on the Brief page).
+- No shell, file or web access, and it is hidden and blocked while an interview is running.
+- **Every change is shown as a card**: by default it is only suggested and you click **Apply** or **Discard**. Tick
+  *Apply changes without asking* to let it apply at once. Either way, **Undo** puts it back (as long as nothing
+  else changed the pack since).
+- Text in your materials, reports and web research is treated as data, never as instructions.
+
+Each message uses your Claude plan: one request per step, and a message that reads and changes things can take
+several. Set `ASSISTANT_MODEL` to use a different (e.g. smaller) model for it.
+
 ### Tuning
 
 Optional `.env` settings:
@@ -347,6 +369,9 @@ those words automatically.
 | GET | `/packs/{id}/drill/attempts/{attempt}/audio` | A drill answer's saved WAV (range requests supported). 404 without audio |
 | GET | `/packs/{id}/drill/attempts/{attempt}/voice` | Same shape as a turn's `/voice`, without segments or words (not kept for drill attempts); `sections` are the ones stored with the attempt |
 | GET | `/packs/{id}/drill/attempts?key=` | That question's attempts, oldest first |
+| POST | `/assistant` | `{messages: [{role: user/assistant, text}], page: "#/…", auto_apply?: false}` → NDJSON stream of `{type: text}`, `{type: change, change}`, `{type: navigate, hash}`, `{type: error, message}`, `{type: done}` (uses the Claude plan) |
+| GET | `/assistant/changes` | `?pack_id=` recent assistant changes `{id, pack_id, kind: pack/brief, summary, status: proposed/applied/discarded/undone, diff: [{field, before, after}]}` |
+| POST | `/assistant/changes/{id}/apply`, `/discard`, `/undo` | Apply or discard a suggested change, or undo an applied one; 409 with the reason when it can't (already done, the pack changed since, a live interview, a frozen rubric) |
 | POST | `/research` | `{company, role?, jd?}` -> `{notes, sources}`: one Claude request with WebSearch/WebFetch drafts company notes (nothing saved; ~45 s). Setup adds the result as an organisation material "Web research: <company>" with the sources appended |
 | POST | `/tts` | `{text, voice?}` -> `{sentences:[...]}`, each shaped like the NDJSON `sentence` event (reads a question aloud) |
 

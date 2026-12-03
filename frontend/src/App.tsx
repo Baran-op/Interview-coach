@@ -8,6 +8,7 @@ import History from './pages/History'
 import Drill from './pages/Drill'
 import Prep from './pages/Prep'
 import Brief from './pages/Brief'
+import Assistant from './components/Assistant'
 
 type Screen =
   | { name: 'home' }
@@ -58,6 +59,14 @@ export default function App() {
       .catch((e: Error) => setHealthProblems([e.message]))
   }, [])
 
+  // Bumped when the assistant changes a pack, so the current page remounts and reloads its data.
+  const [refreshKey, setRefreshKey] = useState(0)
+  useEffect(() => {
+    const onChanged = () => setRefreshKey((k) => k + 1)
+    window.addEventListener('assistant:changed', onChanged)
+    return () => window.removeEventListener('assistant:changed', onChanged)
+  }, [])
+
   useEffect(() => {
     const onHash = () => setScreen((s) => fromHash(s))
     window.addEventListener('hashchange', onHash)
@@ -103,7 +112,7 @@ export default function App() {
           ))}
         </div>
       )}
-      <main>
+      <main key={screen.name === 'interview' ? 'interview' : refreshKey}>
         {screen.name === 'home' && <Home onStart={start} />}
         {screen.name === 'setup' && (
           <Setup
@@ -138,6 +147,7 @@ export default function App() {
           />
         )}
       </main>
+      <Assistant hidden={screen.name === 'interview'} />
     </div>
   )
 }

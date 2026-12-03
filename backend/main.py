@@ -31,9 +31,9 @@ from typing import AsyncIterator, Literal
 import numpy as np
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
-from . import brief, db, delivery, drill, feedback, gpu, materials, my_questions, prep, research, stt, tts, voice
+from . import assistant, brief, db, delivery, drill, feedback, gpu, materials, my_questions, prep, research, stt, tts, voice
 from .categories import resolve_category
 from .face import clean_face
 from .segments import clean_segments
@@ -832,6 +832,70 @@ class ResearchIn(BaseModel):
     company: str = Field(..., min_length=1, max_length=200)
     role: str = Field("", max_length=200)
     jd: str = Field("", max_length=50000)
+
+
+# ------------------------------------------------------------- assistant --- #
+
+class AssistantMessageIn(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str = Field("", max_length=20000)
+
+
+class AssistantIn(BaseModel):
+    messages: list[AssistantMessageIn] = Field(..., min_length=1, max_length=100)
+    page: str = Field("#/", max_length=500)
+    # False (default): each change is only proposed and the user clicks Apply. True: applied at once (still undoable).
+    auto_apply: bool = False
+
+
+def _validated_pack(snapshot: dict, pack_id: str) -> dict:
+    """The PUT /packs checks for an assistant change; raises ValueError with the readable message."""
+    try:
+        return _pack_data(PackIn(**snapshot), pack_id)
+    except HTTPException as exc:
+        raise ValueError(str(exc.detail)) from None
+    except ValidationError as exc:
+        raise ValueError("; ".join(f"{'.'.join(str(x) for x in e['loc'])}: {e['msg']}" for e in exc.errors())) from None
+
+
+def _pack_is_live(pack_id: str) -> bool:
+    return any((db.get_session(sid) or {}).get("pack_id") == pack_id for sid in list(LIVE))
+
+
+ASSISTANT_ENV = assistant.Env(validate_pack=_validated_pack, is_live=_pack_is_live)
+
+
+@app.post("/assistant")
+async def assistant_chat(body: AssistantIn):
+    """One chat message to the in-app assistant (NDJSON stream of text / change / navigate / error / done).
+    Uses the Claude plan: one request per model turn, with tool round trips inside it."""
+    messages = [m.model_dump() for m in body.messages]
+
+    async def stream():
+        async for event in assistant.run(messages, body.page, body.auto_apply, ASSISTANT_ENV):
+            yield _line(event)
+
+    return StreamingResponse(stream(), media_type="application/x-ndjson")
+
+
+@app.get("/assistant/changes")
+async def assistant_changes(pack_id: str | None = None, limit: int = 20):
+    return [assistant.change_out(c) for c in db.list_assistant_changes(pack_id, max(1, min(limit, 100)))]
+
+
+@app.post("/assistant/changes/{change_id}/{action}")
+async def assistant_change_action(change_id: str, action: Literal["apply", "discard", "undo"]):
+    """Apply or discard a proposed change, or undo an applied one. 409 with the reason when it can't."""
+    try:
+        if action == "apply":
+            c = assistant.apply(change_id, ASSISTANT_ENV)
+        elif action == "discard":
+            c = assistant.discard(change_id)
+        else:
+            c = assistant.undo(change_id, ASSISTANT_ENV)
+    except assistant.ChangeError as exc:
+        raise HTTPException(404 if str(exc) == "Change not found" else 409, str(exc))
+    return assistant.change_out(c)
 
 
 @app.post("/research")

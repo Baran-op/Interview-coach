@@ -729,3 +729,30 @@ fieldset.settings-group > legend + * { clear: both; }
 .brief-offer p { margin: 0; max-width: 72ch; }
 .brief-offer-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .menu-list > .menu-danger { margin-top: 4px; border-top: 1px solid var(--border); border-radius: 0 0 6px 6px; color: var(--danger); }
+
+/* In-app assistant (components/Assistant.tsx): a floating button and a side panel. */
+.asst-fab { position: fixed; right: 20px; bottom: 20px; z-index: 40; display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; padding: 10px 16px; background: var(--surface); box-shadow: var(--shadow-pop); }
+.asst-panel { position: fixed; right: 20px; bottom: 20px; z-index: 40; width: min(420px, calc(100vw - 32px)); height: min(640px, calc(100vh - 100px)); display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow-pop); }
+.asst-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.asst-head .muted { flex: 1; }
+.asst-list { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.asst-empty { line-height: 1.55; }
+.asst-msg { white-space: pre-wrap; padding: 8px 12px; border-radius: var(--radius-sm); max-width: 92%; line-height: 1.5; }
+.asst-msg.user { align-self: flex-end; background: var(--ink); color: var(--ink-text); }
+.asst-msg.assistant { align-self: flex-start; background: var(--surface-2); }
+.asst-note { align-self: center; }
+.asst-error { color: var(--danger); }
+.asst-change { border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+.asst-change.discarded, .asst-change.undone { opacity: 0.6; }
+.asst-change-head { display: flex; gap: 8px; align-items: baseline; }
+.asst-change-head .chip { margin-left: 0; flex: none; }
+.asst-diff summary { cursor: pointer; }
+.asst-diff-row { margin-top: 6px; display: grid; gap: 2px; }
+.asst-diff-row .strong-label { font-weight: 600; }
+.asst-before { color: var(--muted); text-decoration: line-through; white-space: pre-wrap; overflow-wrap: anywhere; }
+.asst-after { white-space: pre-wrap; overflow-wrap: anywhere; }
+.asst-change-actions { display: flex; gap: 6px; }
+.asst-input { display: flex; gap: 8px; padding: 10px 12px 6px; border-top: 1px solid var(--border); align-items: flex-end; }
+.asst-input textarea { flex: 1; resize: none; font: inherit; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
+.asst-input textarea:focus { outline: 2px solid var(--ring); outline-offset: 1px; }
+.asst-auto { flex: none; margin: 0; padding: 0 12px 10px; font-weight: 400; }
