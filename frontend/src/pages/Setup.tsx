@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { api, MAX_PACK_CHARS, type BriefMeta, type Material, type Pack, type PackInput } from '../api'
+import { api, CATEGORY_LABEL, MAX_PACK_CHARS, MY_QUESTION_MAX_CHARS, MY_QUESTIONS_MAX, MY_QUESTIONS_MAX_MUST, type Brief, type BriefMeta, type Material, type MyQuestion, type MyQuestionMode, type Pack, type PackInput } from '../api'
 import { getRecordMode, setRecordMode, type RecordMode } from '../audio/recorder'
 import { faceModelAvailable, getFaceTracking, setFaceTracking } from '../face/FaceTracker'
 
+import AutoTextarea from '../components/AutoTextarea'
 import Dropdown, { Chevron, type DropdownOption } from '../components/Dropdown'
 import Materials, { newKey, toSave, totalChars, type MaterialRow } from '../components/Materials'
 import PackHeader from '../components/PackHeader'
@@ -56,6 +57,8 @@ const EMPTY: Form = {
     style: 'neutral',
     interviewer_name: 'Alex',
     voice: 'af_heart',
+    my_questions: [],
+    my_questions_in_order: false,
   },
 }
 
@@ -93,6 +96,7 @@ export default function Setup({ onStart, editPackId }: Props) {
   const [faceOn, setFaceOn] = useState(getFaceTracking)
   const [faceModel, setFaceModel] = useState<boolean | null>(null) // null: still checking
   const [saved, setSaved] = useState<Pack | null>(null) // a new pack: offer to write its brief before starting
+  const [brief, setBrief] = useState<Brief | null>(null) // the edited pack's brief (categories, station keys for My questions)
 
   useEffect(() => {
     void faceModelAvailable().then(setFaceModel)
@@ -127,6 +131,7 @@ export default function Setup({ onStart, editPackId }: Props) {
     const r = toRows(p.materials ?? [])
     setEditingId(p.id)
     setMeta(p.brief_meta ?? null)
+    api.getBrief(p.id).then((b) => setBrief(b.brief), () => setBrief(null))
     setForm(f)
     setRows(r)
     setLoaded(snapshot(f, r))
@@ -154,6 +159,7 @@ export default function Setup({ onStart, editPackId }: Props) {
         ...opts,
         num_questions: clamp(opts.num_questions, 1, 20),
         minutes: opts.minutes == null ? null : clamp(opts.minutes, 5, 120),
+        my_questions: cleanMyQuestions(opts.my_questions ?? [], stationKeys),
       }
       const data: PackInput = { ...form, options, title, materials }
       const pack = editingId && !asNew ? await api.updatePack(editingId, data) : await api.createPack(data)
@@ -175,6 +181,12 @@ export default function Setup({ onStart, editPackId }: Props) {
   }
 
   const o = form.options
+  const briefStations = brief?.format.kind === 'stations' ? brief.format.stations : []
+  const stationKeys = briefStations.map((st) => st.key)
+  const categoryOptions: DropdownOption<string>[] = [
+    { value: '', label: 'Any type' },
+    ...(brief ? brief.categories.map((c) => ({ value: c.key, label: c.label })) : Object.entries(CATEGORY_LABEL).map(([value, label]) => ({ value, label }))),
+  ]
   // A stations brief fixes the format: type, stage and length come from it.
   const stations = meta?.exists && meta.kind === 'stations' ? meta : null
   const briefLength = stations ? `${stations.stations.length} stations, ${stations.total_minutes} min (from the brief)` : ''
@@ -294,6 +306,15 @@ export default function Setup({ onStart, editPackId }: Props) {
                   <Dropdown ariaLabel="Difficulty" value={o.difficulty} options={DIFFICULTY_OPTIONS} onChange={(v) => setOpt('difficulty', v)} />
                 </div>
               </div>
+              <MyQuestions
+                items={o.my_questions ?? []}
+                inOrder={!!o.my_questions_in_order}
+                onChange={(v) => setOpt('my_questions', v)}
+                onInOrder={(v) => setOpt('my_questions_in_order', v)}
+                categories={categoryOptions}
+                stations={briefStations.map((st) => ({ value: st.key, label: st.name || st.key }))}
+                questionCount={!stations && o.minutes == null ? o.num_questions : null}
+              />
             </fieldset>
 
             <fieldset className="settings-group">
@@ -395,6 +416,113 @@ export default function Setup({ onStart, editPackId }: Props) {
           </div>
         )}
       </form>
+    </div>
+  )
+}
+
+const MODE_OPTIONS: DropdownOption<MyQuestionMode>[] = [
+  { value: 'must', label: 'Must ask', hint: 'The interviewer asks it' },
+  { value: 'may', label: 'May ask', hint: 'Asked if it fits' },
+]
+
+/** What a save sends: trimmed, empty rows dropped, capped, and `station` only (and always) on a stations brief. */
+function cleanMyQuestions(items: MyQuestion[], stationKeys: string[]): MyQuestion[] {
+  let must = 0
+  return items
+    .map((q) => ({ ...q, text: q.text.trim().slice(0, MY_QUESTION_MAX_CHARS) }))
+    .filter((q) => q.text)
+    .slice(0, MY_QUESTIONS_MAX)
+    .map((q) => {
+      const mode: MyQuestionMode = q.mode === 'must' && must < MY_QUESTIONS_MAX_MUST ? 'must' : 'may'
+      if (mode === 'must') must++
+      const station = stationKeys.length ? (q.station && stationKeys.includes(q.station) ? q.station : stationKeys[0]) : null
+      return { text: q.text, mode, category: q.category || null, station }
+    })
+}
+
+interface MyQuestionsProps {
+  items: MyQuestion[]
+  inOrder: boolean
+  onChange: (items: MyQuestion[]) => void
+  onInOrder: (v: boolean) => void
+  categories: DropdownOption<string>[]
+  /** The brief's stations; empty unless the pack's brief is a stations brief. */
+  stations: DropdownOption<string>[]
+  /** The pack's question count, when the length is set in questions. */
+  questionCount: number | null
+}
+
+/** Your own questions for the interviewer: must-ask or may-ask, with an optional type and (stations) a station. */
+function MyQuestions({ items, inOrder, onChange, onInOrder, categories, stations, questionCount }: MyQuestionsProps) {
+  const must = items.filter((q) => q.mode === 'must').length
+  const full = items.length >= MY_QUESTIONS_MAX
+  const update = (i: number, patch: Partial<MyQuestion>) => onChange(items.map((q, j) => (j === i ? { ...q, ...patch } : q)))
+  const add = () =>
+    onChange([...items, { text: '', mode: must < MY_QUESTIONS_MAX_MUST ? 'must' : 'may', category: null, station: stations[0]?.value ?? null }])
+  const remove = (i: number) => onChange(items.filter((_, j) => j !== i))
+  return (
+    <div className="my-questions" role="group" aria-labelledby="my-questions-title">
+      <span id="my-questions-title" className="field-label">
+        My questions
+      </span>
+      <p className="hint">
+        Questions you want in the interview. They are scored but left out of your overall score, since you know them in advance.
+      </p>
+      {items.map((q, i) => (
+        <div key={i} className="my-question">
+          <AutoTextarea
+            aria-label={`Question ${i + 1}`}
+            rows={1}
+            maxLength={MY_QUESTION_MAX_CHARS}
+            value={q.text}
+            placeholder="Tell me about a time you…"
+            onChange={(e) => update(i, { text: e.target.value })}
+          />
+          <div className="my-question-opts">
+            <Dropdown
+              size="sm"
+              ariaLabel={`Question ${i + 1}: must or may ask`}
+              value={q.mode}
+              // At the must-ask cap, only rows that are already must-ask can stay so.
+              options={must >= MY_QUESTIONS_MAX_MUST && q.mode !== 'must' ? MODE_OPTIONS.filter((m) => m.value === 'may') : MODE_OPTIONS}
+              onChange={(v) => update(i, { mode: v })}
+            />
+            <Dropdown size="sm" ariaLabel={`Question ${i + 1}: type`} value={q.category ?? ''} options={categories} onChange={(v) => update(i, { category: v || null })} />
+            {stations.length > 0 && (
+              <Dropdown
+                size="sm"
+                ariaLabel={`Question ${i + 1}: station`}
+                value={q.station && stations.some((st) => st.value === q.station) ? q.station : stations[0].value}
+                options={stations}
+                onChange={(v) => update(i, { station: v })}
+              />
+            )}
+            <button type="button" className="small ghost" aria-label={`Remove question ${i + 1}`} onClick={() => remove(i)}>
+              Remove
+            </button>
+          </div>
+        </div>
+      ))}
+      <div className="my-questions-foot">
+        <button type="button" className="small" disabled={full} onClick={add}>
+          + Add a question
+        </button>
+        <span className="hint small">
+          {items.length} of {MY_QUESTIONS_MAX} · {must} of {MY_QUESTIONS_MAX_MUST} must-ask
+          {full ? ' (list full)' : must >= MY_QUESTIONS_MAX_MUST ? ' (must-ask full)' : ''}
+        </span>
+      </div>
+      {questionCount != null && must > questionCount && (
+        <p className="hint warn" role="status">
+          {must} must-ask questions but the interview is set to {questionCount} questions: some may not fit.
+        </p>
+      )}
+      {must > 1 && (
+        <label className="inline">
+          <input type="checkbox" checked={inOrder} onChange={(e) => onInOrder(e.target.checked)} />
+          Ask must-ask questions in this order
+        </label>
+      )}
     </div>
   )
 }

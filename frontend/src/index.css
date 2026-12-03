@@ -204,6 +204,15 @@ summary .section-title { margin: 0; flex: none; }
 .settings-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 14px; }
 .settings-grid > * { margin-bottom: 12px; }
 .settings-grid .wide { grid-column: span 2; }
+.my-questions { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; font-size: 0.82rem; }
+.my-questions .field-label { font-weight: 500; color: var(--text-2); }
+.my-questions .hint { margin: 0; }
+.my-question { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.my-question-opts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.my-question-opts > button { margin-left: auto; }
+.my-questions-foot { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.my-questions .hint.warn { color: var(--text); font-weight: 500; }
+.my-questions label.inline { margin-bottom: 0; }
 .length { display: flex; gap: 6px; }
 .length .dropdown { flex: 1; }
 .length input { width: 5.5em; flex: none; }
