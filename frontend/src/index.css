@@ -204,6 +204,15 @@ summary .section-title { margin: 0; flex: none; }
 .settings-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 14px; }
 .settings-grid > * { margin-bottom: 12px; }
 .settings-grid .wide { grid-column: span 2; }
+.my-questions { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; font-size: 0.82rem; }
+.my-questions .field-label { font-weight: 500; color: var(--text-2); }
+.my-questions .hint { margin: 0; }
+.my-question { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.my-question-opts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.my-question-opts > button { margin-left: auto; }
+.my-questions-foot { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.my-questions .hint.warn { color: var(--text); font-weight: 500; }
+.my-questions label.inline { margin-bottom: 0; }
 .length { display: flex; gap: 6px; }
 .length .dropdown { flex: 1; }
 .length input { width: 5.5em; flex: none; }
@@ -346,6 +355,22 @@ details.answer > summary .chevron { margin-top: 4px; }
 details.better { margin-top: 10px; }
 details.better summary { cursor: pointer; font-size: 0.85rem; font-weight: 500; }
 details.better p { white-space: pre-wrap; background: var(--surface-2); border-left: 2px solid var(--text); padding: 10px 14px; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; margin: 8px 0 0; font-size: 0.9rem; }
+/* Stations: answers grouped under a station header, unscored questions (parts) nested inside each entry. */
+.station-group + .station-group { margin-top: 18px; }
+.station-group-head { display: flex; align-items: center; gap: 10px; margin: 14px 0 0; font-size: 0.95rem; }
+.badge.yours { flex: none; padding: 1px 8px; font-size: 0.7rem; margin-top: 1px; }
+.parts { margin-top: 12px; }
+.parts h4 { margin: 0 0 4px; font-weight: 600; }
+details.part { border-top: 1px solid var(--border); }
+details.part > summary { padding: 8px 0; gap: 10px; }
+details.part > summary .chevron { margin-left: auto; flex: none; }
+.part-title { font-size: 0.88rem; line-height: 1.45; }
+details.part[open] > :last-child { margin-bottom: 10px; }
+.final-result { margin: 14px 0 4px; padding: 12px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); }
+.final-result h3 { margin: 0 0 8px; }
+.final-result dl { display: grid; grid-template-columns: minmax(0, max-content) auto; gap: 4px 18px; margin: 0; font-variant-numeric: tabular-nums; }
+.final-result dt { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
+.final-result dd { margin: 0; }
 
 /* ---------- history ---------- */
 .history { display: flex; flex-direction: column; gap: 20px; }
@@ -413,6 +438,7 @@ table.sessions .strong { font-weight: 700; }
 .drill-chips .chip { margin-left: 0; margin-right: 6px; }
 .drill-custom { display: flex; gap: 6px; margin-top: 8px; }
 .drill-custom input { flex: 1; min-width: 0; }
+.drill-save-mine { align-self: flex-start; }
 .drill-main { display: flex; flex-direction: column; gap: 12px; }
 .drill-main h2 { font-size: 1.15rem; line-height: 1.4; margin: 0; }
 .drill-main .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
@@ -522,6 +548,12 @@ details.assumption[open] .assumption-text { white-space: normal; }
 .drill-history tr.earlier td { color: var(--muted); opacity: 0.7; }
 
 /* Station card (Interview, stations briefs) */
+.ask-next { margin-top: 8px; }
+.ask-next > summary { gap: 8px; color: var(--muted); }
+.ask-next-body { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.ask-next-row { display: flex; gap: 8px; align-items: center; }
+.ask-next-row input { flex: 1; min-width: 0; }
+.ask-next-body p { margin: 0; }
 .station-card { margin-bottom: 12px; padding: 12px 14px; border: 1px solid var(--text); border-radius: var(--radius-sm); background: var(--surface); box-shadow: var(--shadow-sm); }
 .station-card.collapsed { padding: 8px 14px; }
 .station-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }

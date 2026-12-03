@@ -14,7 +14,26 @@ export interface PackOptions {
   style: Style
   interviewer_name: string
   voice: string
+  /** Your own questions for the interviewer (older packs carry none: treat as []). */
+  my_questions?: MyQuestion[]
+  /** Ask the must-ask questions in list order. */
+  my_questions_in_order?: boolean
 }
+
+export type MyQuestionMode = 'must' | 'may'
+
+/** One of your own questions (`options.my_questions`). `station` is required for a stations brief, null otherwise. */
+export interface MyQuestion {
+  text: string
+  mode: MyQuestionMode
+  category: string | null
+  station: string | null
+}
+
+/** Contract caps on `options.my_questions`. */
+export const MY_QUESTIONS_MAX = 10
+export const MY_QUESTIONS_MAX_MUST = 5
+export const MY_QUESTION_MAX_CHARS = 300
 
 export type MaterialKind = 'job' | 'candidate' | 'organisation' | 'format' | 'other'
 export type MaterialSource = 'paste' | 'pdf' | 'text_file' | 'research'
@@ -213,6 +232,8 @@ export interface SessionInfo {
   pack: Pack | null
   turns: Turn[]
   report_status: ReportStatus | null
+  /** The brief snapshot taken at session start (JSON text), null for the standard interview. */
+  brief_json?: string | null
 }
 
 export interface SessionListItem {
@@ -439,6 +460,21 @@ export interface AnswerFeedback {
   delivery?: AnswerDelivery
   /** The station key, in a stations interview. */
   station?: string
+  /** Unscored per-question feedback inside a station entry. */
+  parts?: AnswerPart[]
+  /** An answer to one of your own questions: scored, but left out of the overall score. */
+  custom?: boolean
+  /** 1-based index into the pack's `my_questions`, with `custom`. */
+  mine?: number
+}
+
+/** One question inside a station (stations reports only; no scores). */
+export interface AnswerPart {
+  question_turn: number | null
+  question: string
+  answer_summary: string
+  tips: string[]
+  better_answer: string
 }
 
 export interface Report extends Scored {
@@ -512,13 +548,15 @@ export interface PrepResponse {
   labels: Record<string, string>
 }
 
-export type DrillSource = 'starter' | 'brief' | 'report' | 'prep' | 'custom'
+export type DrillSource = 'mine' | 'starter' | 'brief' | 'report' | 'prep' | 'custom'
 
 export interface DrillQuestion {
   key: string
   question: string
   category: string | null
   source: DrillSource
+  /** Set on your own questions (source `mine`). */
+  mode?: MyQuestionMode
   attempts: number
   latest: number | null
   best: number | null
@@ -651,6 +689,9 @@ export const api = {
     if (segments?.length) form.append('segments', JSON.stringify(segments))
     return streamEvents(`/sessions/${sessionId}/turn`, { body: form })
   },
+  /** Ask the interviewer to ask this as the next main question (next turn only; never stored). 404 not live, 409 ended. */
+  queueQuestion: (sessionId: string, text: string) =>
+    request<{ queued: true }>(`/sessions/${sessionId}/queue`, { method: 'POST', body: JSON.stringify({ text }) }),
   endSession: (sessionId: string, timeline: TurnTiming[] = [], score = true) =>
     request<{ ended: boolean }>(`/sessions/${sessionId}/end`, {
       method: 'POST',

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, categoryLabel, criteriaHash, reportCriteria, FACE_FLAG_LABEL, FACE_MOMENT_LABEL, VOICE_FLAG_LABEL, faceTooltip, voiceTooltip, type FaceMoment, type DrillAttempt, type DrillQuestion, type Pack } from '../api'
+import { api, categoryLabel, criteriaHash, reportCriteria, FACE_FLAG_LABEL, FACE_MOMENT_LABEL, VOICE_FLAG_LABEL, faceTooltip, voiceTooltip, type FaceMoment, type DrillAttempt, type DrillQuestion, type Pack, MY_QUESTIONS_MAX, MY_QUESTION_MAX_CHARS, type MyQuestion } from '../api'
 import { InterviewerPlayer, type Speaker } from '../audio/player'
 import { TurnListener, type SpeechSegment } from '../audio/vad'
 import { encodeWav } from '../audio/wav'
@@ -73,6 +73,8 @@ export default function Drill({ packId, initialQuestion, from = null, onStart }:
   const [attempts, setAttempts] = useState<DrillAttempt[]>([])
   const [result, setResult] = useState<{ attempt: DrillAttempt; previous: DrillAttempt | null } | null>(null)
   const [custom, setCustom] = useState('')
+  const [savingMine, setSavingMine] = useState(false)
+  const [mineNote, setMineNote] = useState<{ text: string; error?: boolean } | null>(null)
   const [typed, setTyped] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -128,7 +130,7 @@ export default function Drill({ packId, initialQuestion, from = null, onStart }:
         const [p, q] = await Promise.all([api.getPack(packId), api.drillQuestions(packId)])
         if (cancelled) return
         setPack(p)
-        setQuestions(q.questions)
+        setQuestions(mineFirst(q.questions))
         setLabels(q.labels ?? {})
         if (initialQuestion) {
           const key = await questionKey(initialQuestion)
@@ -298,6 +300,46 @@ export default function Drill({ packId, initialQuestion, from = null, onStart }:
 
   const busy = phase === 'scoring'
 
+  // "Save to my questions": appends to the pack's options.my_questions as a may-ask question (no Claude request).
+  const myQuestions = pack?.options.my_questions ?? []
+  const saveToMine = async () => {
+    const text = custom.trim().slice(0, MY_QUESTION_MAX_CHARS)
+    if (!pack || !text) return
+    setMineNote(null)
+    if (myQuestions.some((q) => q.text.trim().toLowerCase() === text.toLowerCase())) {
+      setMineNote({ text: 'Already in My questions.' })
+      return
+    }
+    if (myQuestions.length >= MY_QUESTIONS_MAX) {
+      setMineNote({ text: `My questions is full (${MY_QUESTIONS_MAX}). Remove one in Materials first.`, error: true })
+      return
+    }
+    setSavingMine(true)
+    try {
+      const fresh = await api.getPack(packId)
+      if (!fresh.materials) throw new Error('Could not read the pack to save the question.')
+      // A stations brief needs a station on each question: use the first one (change it in Materials).
+      const brief = await api.getBrief(packId).catch(() => null)
+      const firstStation = brief?.brief.format.kind === 'stations' ? brief.brief.format.stations[0] : undefined
+      const item: MyQuestion = { text, mode: 'may', category: null, station: firstStation?.key ?? null }
+      const options = { ...fresh.options, my_questions: [...(fresh.options.my_questions ?? []), item] }
+      const materials = fresh.materials.map((m) => ({ name: m.name, kind: m.kind, source: m.source, text: m.text }))
+      const updated = await api.updatePack(packId, { title: fresh.title, role: fresh.role, company: fresh.company, materials, options })
+      setPack(updated)
+      const q = await api.drillQuestions(packId).catch(() => null)
+      if (q) setQuestions(mineFirst(q.questions))
+      setMineNote({
+        text: firstStation
+          ? `Saved to My questions as may-ask, in station "${firstStation.name || firstStation.key}". Change it in Materials.`
+          : 'Saved to My questions as may-ask.',
+      })
+    } catch (e) {
+      setMineNote({ text: (e as Error).message, error: true })
+    } finally {
+      setSavingMine(false)
+    }
+  }
+
   return (
     <div className="drill">
       {/* "Answer by voice" is this page's main action, so Start is a secondary button here. */}
@@ -318,6 +360,11 @@ export default function Drill({ packId, initialQuestion, from = null, onStart }:
             >
               <span>{q.question}</span>
               <span className="drill-chips">
+                {q.source === 'mine' && (
+                  <span className="chip" title={q.mode === 'must' ? 'One of your own questions (must ask)' : 'One of your own questions'}>
+                    Yours
+                  </span>
+                )}
                 {q.source === 'report' && <span className="chip">weak</span>}
                 {q.attempts > 0 && (
                   <span className="chip" title="best and latest average">
@@ -343,6 +390,23 @@ export default function Drill({ packId, initialQuestion, from = null, onStart }:
               Practise
             </button>
           </form>
+          <button
+            type="button"
+            className="small ghost drill-save-mine"
+            disabled={!pack || !custom.trim() || savingMine}
+            title="Add it to this pack's My questions, so the interviewer may ask it"
+            onClick={() => void saveToMine()}
+          >
+            {savingMine ? 'Saving…' : 'Save to my questions'}
+          </button>
+          {mineNote &&
+            (mineNote.error ? (
+              <div className="banner error">{mineNote.text}</div>
+            ) : (
+              <p className="muted small" role="status">
+                {mineNote.text}
+              </p>
+            ))}
         </aside>
 
         <section className="card drill-main">
@@ -595,4 +659,9 @@ function DrillVoice({ packId, attemptId, from }: { packId: string; attemptId: st
       )}
     </details>
   )
+}
+
+/** Your own questions (source `mine`) first, the rest in the backend's order. */
+function mineFirst(qs: DrillQuestion[]): DrillQuestion[] {
+  return [...qs.filter((q) => q.source === 'mine'), ...qs.filter((q) => q.source !== 'mine')]
 }
