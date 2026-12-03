@@ -25,12 +25,12 @@ from claude_agent_sdk import (
     TextBlock,
 )
 
-from . import materials
+from . import materials, my_questions
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 
 EXPRESSION_TAGS = ("neutral", "smile", "thinking", "nod", "curious", "serious")
-_TAG_RE = re.compile(r"\[(neutral|smile|thinking|nod|curious|serious|end|station\s*(\d{1,2}))\]\s*", re.IGNORECASE)
+_TAG_RE = re.compile(r"\[(neutral|smile|thinking|nod|curious|serious|end|station\s*(\d{1,2})|mine\s*(\d{1,2}))\]\s*", re.IGNORECASE)
 
 OPENING_CUE = (
     "(The candidate has just joined the video call. Greet them, introduce yourself "
@@ -48,6 +48,7 @@ class ParsedReply:
     expressions: list[dict] = field(default_factory=list)  # [{tag, char_index}]
     is_final: bool = False          # [END] was present
     station: int | None = None      # [station N]: the interviewer opened station N (1-based)
+    mine: int | None = None         # [mine N]: the turn asks the candidate's own question N (1-based)
 
 
 def parse_tags(raw: str) -> ParsedReply:
@@ -61,6 +62,7 @@ def parse_tags(raw: str) -> ParsedReply:
     expressions: list[dict] = []
     is_final = False
     station = None
+    mine = None
     pos = 0
     for m in _TAG_RE.finditer(raw):
         chunk = raw[pos:m.start()]
@@ -74,6 +76,8 @@ def parse_tags(raw: str) -> ParsedReply:
             is_final = True
         elif m.group(2):
             station = int(m.group(2))
+        elif m.group(3):
+            mine = int(m.group(3))
         else:
             expressions.append({"tag": tag, "char_index": out_len})
     tail = raw[pos:]
@@ -83,7 +87,7 @@ def parse_tags(raw: str) -> ParsedReply:
     text = "".join(out).rstrip()
     for e in expressions:
         e["char_index"] = min(e["char_index"], len(text))
-    return ParsedReply(text=text, expressions=expressions, is_final=is_final, station=station)
+    return ParsedReply(text=text, expressions=expressions, is_final=is_final, station=station, mine=mine)
 
 
 # --------------------------------------------------------------------------- #
@@ -152,6 +156,15 @@ def time_note(opts: dict, started_at_ms: int, now_ms: int, station: int | None =
     return f"(Time: {used} of {minutes} min used.) "
 
 
+def queue_note(text: str | None) -> str:
+    """Prefix (after the time note) for the candidate's next message when they asked for a question from the
+    Interview page ("Ask me this next"); not stored in the transcript. Empty when nothing is queued."""
+    text = " ".join((text or "").split())
+    if not text:
+        return ""
+    return f"(Candidate's request: ask this as your next main question, in your own words: {text}) "
+
+
 STAGES = {
     "screen": (
         "This is a first-round screening call with a recruiter, about 15 to 20 minutes. Keep it light. "
@@ -180,8 +193,9 @@ def stage_block(opts: dict) -> str:
 FIRST_SESSION_NOTE = "(This is the candidate's first session for this role.)"
 
 
-def history_block(history: list[dict] | None) -> str:
-    """Text for the {history} slot: earlier questions with scores and the open fixes."""
+def history_block(history: list[dict] | None, must_ask: bool = False) -> str:
+    """Text for the {history} slot: earlier questions with scores and the open fixes. `must_ask`: the
+    candidate has must-ask questions of their own, which the don't-repeat rule must not block."""
     if not history:
         return FIRST_SESSION_NOTE
     lines = [
@@ -205,7 +219,9 @@ def history_block(history: list[dict] | None) -> str:
         "Use this as follows:",
         "- Still open with \"tell me about yourself\" and the motivation question: they are practised every time.",
         "- In the main questions, re-test the weakest earlier area with a NEW question (not the same wording), "
-        "do not repeat a question that scored 4 or more, and prefer requirements from the job description that "
+        "do not repeat a question that scored 4 or more"
+        + (" (the candidate's own must-ask questions are the exception: always ask them)" if must_ask else "")
+        + ", and prefer requirements from the job description that "
         "no earlier question tested.",
         "- Never mention earlier sessions, scores or fixes out loud.",
     ]
@@ -264,6 +280,52 @@ def _panel_block(brief: dict | None) -> str:
             "one question at a time.")
 
 
+MY_QUESTIONS_TAG_RULE = (
+    "When a turn asks one of these questions, start it with the tag [mine N], where N is the question's number "
+    "here (for example \"[mine 2] [curious] ...\"). The tag is never spoken. Follow-ups on it need no tag.")
+
+
+def my_questions_block(opts: dict, brief: dict | None) -> str:
+    """Text for the {my_questions} slot: the candidate's own questions, numbered by their 1-based place in
+    `options.my_questions`. Empty (no newline) when there are none, so prompts stay as before."""
+    items = my_questions.of(opts)
+    if not items:
+        return ""
+    numbered = list(enumerate(items, 1))
+    in_order = bool(opts.get("my_questions_in_order"))
+    plan = (brief or {}).get("format") or {}
+    if plan.get("kind") == "stations":
+        lines = ["", "   The candidate asked you to put these questions of their own to them, each within its station "
+                     "and its time, close to its wording. Ask every \"must ask\" one"
+                 + (", in the order given within each station" if in_order else "")
+                 + "; ask a \"may ask\" one only if it fits:"]
+        stations = plan.get("stations") or []
+        groups = [(f"Station {i}, {st['name']}", st["key"]) for i, st in enumerate(stations, 1)]
+        known = {st["key"] for st in stations}
+        groups.append(("Any station", None))
+        for label, key in groups:
+            qs = [(n, q) for n, q in numbered
+                  if (q.get("station") == key if key is not None else q.get("station") not in known)]
+            if not qs:
+                continue
+            lines.append(f"   {label}:")
+            lines += [f"     {n}. ({'must ask' if q.get('mode') == 'must' else 'may ask'}) {q['text']}" for n, q in qs]
+        lines.append("   " + MY_QUESTIONS_TAG_RULE)
+        return "\n".join(lines)
+    must = [(n, q) for n, q in numbered if q.get("mode") == "must"]
+    may = [(n, q) for n, q in numbered if q.get("mode") != "must"]
+    lines = ["", "   The candidate asked you to put these questions of their own to them (numbered as in their list)."]
+    if must:
+        lines.append("   Must ask: ask each of these as a main question, close to its wording"
+                     + (", in this order" if in_order else "") + ". They count toward the main questions above.")
+        lines += [f"     {n}. {q['text']}" for n, q in must]
+    if may:
+        lines.append("   May ask: use these as main questions if they fit; they count toward the main questions too.")
+        lines += [f"     {n}. {q['text']}" for n, q in may]
+    lines.append("   " + MY_QUESTIONS_TAG_RULE)
+    return "\n".join(lines)
+
+
 def conversation_script(opts: dict, brief: dict | None, company: str) -> str:
     """Today's five steps (the default brief renders them word for word), adjusted by a brief's flags."""
     f = (brief or {}).get("format") or {"opening": True, "candidate_questions": True}
@@ -282,6 +344,7 @@ def conversation_script(opts: dict, brief: dict | None, company: str) -> str:
             "{notes}", "company notes" if brief is None else "facts about the organisation") if asks else "",
         "close_n": 5 if asks else 4,
         "panel": _panel_block(brief),
+        "my_questions": my_questions_block(opts, brief),
     }
     return _fill((PROMPTS_DIR / "script_conversation.txt").read_text(encoding="utf-8").rstrip("\n"), values)
 
@@ -307,6 +370,7 @@ def stations_script(opts: dict, brief: dict) -> str:
                                 "you. Answer briefly and realistically using the facts about the organisation, and do not "
                                 "make up specific facts.\n") if asks else "",
         "close_n": 5 if asks else 4,
+        "my_questions": my_questions_block(opts, brief),
     }
     return _fill((PROMPTS_DIR / "script_stations.txt").read_text(encoding="utf-8").rstrip("\n"), values)
 
@@ -333,7 +397,7 @@ def build_system_prompt(pack: dict, history: list[dict] | None = None, brief: di
         "company": company,
         "role": role,
         "context": context,
-        "history": history_block(history),
+        "history": history_block(history, any(q.get("mode") == "must" for q in my_questions.of(opts))),
         "script": script,
     }
     return _fill((PROMPTS_DIR / "interviewer.txt").read_text(encoding="utf-8"), values)

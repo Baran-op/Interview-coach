@@ -115,3 +115,10 @@ DOCTOR_BRIEF_RAW = {
     "competencies": ["acute care"], "likely_questions": [], "probes": [], "facts": [],
     "candidate_summary": "", "candidate_facts": "", "assumptions": [],
 }
+
+# Fictional own questions (PLAN-improvement.md step 5) for the my_questions golden: 2 must-ask, 1 may-ask.
+MY_QUESTIONS = [
+    {"text": "Tell me about a time you had to deliver bad news to a client.", "mode": "must", "category": "behavioural", "station": None},
+    {"text": "How would you size the UK market for electric bikes?", "mode": "may", "category": "case", "station": None},
+    {"text": "Why consulting rather than industry?", "mode": "must", "category": "motivation", "station": None},
+]

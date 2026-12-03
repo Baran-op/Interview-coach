@@ -340,6 +340,21 @@ def normalise(raw: dict, turns: list[dict], brief: dict | None = None, evidence:
     }
 
 
+def mark_custom(report: dict, turns: list[dict]) -> dict:
+    """Mark answers to the candidate's own questions (PLAN-improvement.md step 6), locally: an entry whose
+    question turn carries `mine` (the interviewer's [mine N] tag) gets `custom: true` and `mine: N`. Custom
+    entries stay scored but leave `overall_score`, unless every entry is custom. Returns the report."""
+    mine = {t["idx"]: t.get("mine") for t in turns if t.get("mine")}
+    for a in report["answers"]:
+        n = mine.get(a.get("question_turn"))
+        if n:
+            a["custom"], a["mine"] = True, n
+    counted = db.counted_answers(report["answers"])
+    if counted:
+        report["overall_score"] = round(sum(a["average"] for a in counted) / len(counted), 1)
+    return report
+
+
 _FIX_MARKS = {"improved": "✓ Improved", "partly": "~ Partly", "not_yet": "✗ Not yet", "not_tested": "– Not tested"}
 
 
@@ -435,7 +450,7 @@ def to_markdown(report: dict, pack: dict, session: dict, turns: list[dict] | Non
     for i, a in enumerate(report["answers"], 1):
         s = a["scores"]
         out += [
-            f"### {i}. {a['question']}",
+            f"### {i}. {a['question']}" + (" (your question, not in the overall score)" if a.get("custom") else ""),
             "",
             " · ".join(f"{c['name']} {s.get(c['key'], '–')}/5" for c in criteria) + f" (average {a['average']})",
             "",
@@ -517,7 +532,7 @@ async def generate(session_id: str) -> None:
         evidence = voice.turn_evidence(turns, db.ANSWERS_DIR / session_id, db.voice_baseline(exclude_session=session_id))
         raw = await _ask_claude(_system_prompt(pack, fixes, brief, evidence), _transcript(turns, evidence),
                                 report_schema(brief, voice=bool(voice.advised_sections(evidence))))
-        report = normalise(raw, turns, brief, evidence)
+        report = mark_custom(normalise(raw, turns, brief, evidence), turns)
         from . import delivery  # imported here: delivery imports this module
 
         delivery.answer_delivery(report["answers"], turns, db.ANSWERS_DIR / session_id,

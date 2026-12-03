@@ -33,7 +33,7 @@ from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import brief, db, delivery, drill, feedback, gpu, materials, prep, research, stt, tts, voice
+from . import brief, db, delivery, drill, feedback, gpu, materials, my_questions, prep, research, stt, tts, voice
 from .categories import resolve_category
 from .face import clean_face
 from .segments import clean_segments
@@ -46,6 +46,7 @@ from .brain import (
     SentenceSplitter,
     build_system_prompt,
     parse_tags,
+    queue_note,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -94,6 +95,8 @@ class LiveSession:
     plan: list[dict] = field(default_factory=list)
     station: int | None = None
     station_started_ms: int | None = None
+    # "Ask me this next" (POST /sessions/{id}/queue): sent with the next candidate message only, never stored.
+    queued: str | None = None
 
     def current_station(self, now_ms: int) -> tuple[int | None, int | None]:
         """(running station, when it started or None when inferred) via brain.current_station."""
@@ -188,6 +191,13 @@ app = FastAPI(title="Interview Coach", lifespan=lifespan)
 
 # ---------------------------------------------------------------- models --- #
 
+class MyQuestionIn(BaseModel):
+    text: str = Field("", max_length=1000)  # trimmed and capped by my_questions.clean
+    mode: Literal["must", "may"] = "may"
+    category: str | None = None
+    station: str | None = None
+
+
 class PackOptions(BaseModel):
     interview_type: Literal["behavioural", "technical", "mixed", "case", "roleplay"] = "mixed"
     stage: Literal["screen", "full", "final"] = "full"
@@ -197,6 +207,8 @@ class PackOptions(BaseModel):
     style: Literal["friendly", "neutral", "tough"] = "neutral"
     interviewer_name: str = "Alex"
     voice: str = tts.DEFAULT_VOICE
+    my_questions: list[MyQuestionIn] = Field(default_factory=list, max_length=50)
+    my_questions_in_order: bool = False
 
 
 class MaterialIn(BaseModel):
@@ -218,9 +230,18 @@ class PackIn(BaseModel):
     options: PackOptions = PackOptions()
 
 
-def _pack_data(pack: PackIn) -> dict:
-    """Validated pack data for db.create_pack / update_pack: needs some text, within the size cap."""
+def _pack_data(pack: PackIn, pack_id: str | None = None) -> dict:
+    """Validated pack data for db.create_pack / update_pack: needs some text, within the size cap.
+    `pack_id`: the pack being updated, whose current brief checks `my_questions` (stations, categories)."""
     data = pack.model_dump()
+    current = _current_brief(pack_id) if pack_id else None
+    b = current or brief.default_brief()
+    stations = [st["key"] for st in b["format"]["stations"]] if b["format"]["kind"] == "stations" else None
+    try:
+        data["options"]["my_questions"] = my_questions.clean(
+            data["options"].get("my_questions"), stations, [c["key"] for c in b["categories"]])
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
     if data["materials"] is not None:
         data["materials"] = materials.clean(data["materials"])
         total = materials.total_chars(data["materials"])
@@ -241,7 +262,8 @@ def _pack_out(pack: dict) -> dict:
     mats = db.pack_materials(pack)
     record = db.get_brief(pack["id"])
     stale = bool(record) and record["source_hash"] != brief.source_hash(mats)
-    return {**pack, "materials": mats, "brief_meta": brief.meta(record["brief"] if record else None, stale)}
+    opts = {"my_questions": [], "my_questions_in_order": False, **(pack.get("options") or {})}
+    return {**pack, "options": opts, "materials": mats, "brief_meta": brief.meta(record["brief"] if record else None, stale)}
 
 
 class SessionIn(BaseModel):
@@ -303,6 +325,8 @@ async def speak(
 
     producer = asyncio.create_task(produce())
     full_text, expressions, is_final, index = "", [], False, 0
+    mine: int | None = None  # [mine N] on this reply, when N is one of the pack's my_questions
+    n_mine = len(my_questions.of(live.options))
     turn_idx: int | None = None
     reply_idx = db.next_turn_idx(session_id)  # session lock prevents races
     first_audio_ms = None
@@ -319,6 +343,8 @@ async def speak(
                 return
             parsed, job = item
             is_final = is_final or parsed.is_final
+            if parsed.mine is not None and 1 <= parsed.mine <= n_mine and mine is None:
+                mine = parsed.mine
             if parsed.station is not None and live.plan and 1 <= parsed.station <= len(live.plan):
                 i = parsed.station - 1
                 if live.station != i:
@@ -354,7 +380,7 @@ async def speak(
             index += 1
         if full_text:
             turn_idx = db.add_turn(session_id, "interviewer", full_text, expressions,
-                                   live.station_key(int(time.time() * 1000)))
+                                   live.station_key(int(time.time() * 1000)), mine)
         yield _line({
             "type": "done",
             "turn_idx": turn_idx,
@@ -370,7 +396,7 @@ async def speak(
         if not producer.done():
             producer.cancel()
         if full_text and turn_idx is None:  # stream cut short: keep what was said
-            db.add_turn(session_id, "interviewer", full_text, expressions, live.station_key(int(time.time() * 1000)))
+            db.add_turn(session_id, "interviewer", full_text, expressions, live.station_key(int(time.time() * 1000)), mine)
         live.last_active = time.monotonic()
         if live.lock.locked():
             live.lock.release()
@@ -475,7 +501,7 @@ async def get_pack(pack_id: str):
 async def update_pack(pack_id: str, pack: PackIn):
     if not db.get_pack(pack_id):
         raise HTTPException(404, "Pack not found")
-    return _pack_out(db.update_pack(pack_id, _pack_data(pack)))
+    return _pack_out(db.update_pack(pack_id, _pack_data(pack, pack_id)))
 
 
 def _remove_files(paths: list[str]) -> None:
@@ -973,12 +999,36 @@ async def take_turn(session_id: str, request: Request):
     if audio_bytes:
         asyncio.create_task(asyncio.to_thread(_save_answer_audio, session_id, turn_idx, audio_bytes))
     station, station_started = live.current_station(now_ms)
-    to_claude = time_note(live.options, live.started_at_ms, now_ms, station, live.plan, station_started) + answer
+    queued, live.queued = live.queued, None
+    to_claude = (time_note(live.options, live.started_at_ms, now_ms, station, live.plan, station_started)
+                 + queue_note(queued) + answer)
     return StreamingResponse(
         speak(session_id, live, live.brain.stream(to_claude),
               [{"type": "transcript", "text": answer, "stt_ms": stt_ms, "turn_idx": turn_idx}], t0),
         media_type="application/x-ndjson",
     )
+
+
+class QueueIn(BaseModel):
+    text: str = Field(..., min_length=1, max_length=300)
+
+
+@app.post("/sessions/{session_id}/queue")
+async def queue_question(session_id: str, body: QueueIn):
+    """Ask me this next: the interviewer gets `text` with your next answer only (never stored in the
+    transcript). A new one replaces the last. 404 for an unknown or not-live session, 409 once it has ended."""
+    live = LIVE.get(session_id)
+    if not live:
+        session = db.get_session(session_id)
+        if session and session.get("ended_at"):
+            raise HTTPException(409, "The interview has ended")
+        raise HTTPException(404, "Session is not active (ended, or the server restarted)")
+    text = " ".join(body.text.split())
+    if not text:
+        raise HTTPException(422, "Empty question")
+    live.queued = text
+    live.last_active = time.monotonic()
+    return {"queued": True}
 
 
 @app.post("/sessions/{session_id}/end")

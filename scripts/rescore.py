@@ -59,7 +59,8 @@ async def run(session_id: str, n: int) -> list[dict]:
     reports = []
     for i in range(n):
         print(f"run {i + 1}/{n} ...", file=sys.stderr)
-        reports.append(feedback.normalise(await feedback._ask_claude(system, transcript, schema), turns, snapshot, evidence))
+        reports.append(feedback.mark_custom(feedback.normalise(
+            await feedback._ask_claude(system, transcript, schema), turns, snapshot, evidence), turns))
     return reports
 
 

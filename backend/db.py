@@ -123,6 +123,7 @@ _EXTRA_COLUMNS = {
         "words_json": "TEXT",      # word offsets in the answer WAV, filled in by the report step
         "segments_json": "TEXT",   # session-clock start/end of each kept speech segment (maps WAV offsets to the recording)
         "station": "TEXT",         # the station key the turn belongs to (stations briefs only)
+        "mine": "INTEGER",         # interviewer turns: the 1-based options.my_questions item it asked ([mine N])
     },
 }
 
@@ -240,15 +241,16 @@ def next_turn_idx(session_id: str) -> int:
 
 
 def add_turn(session_id: str, speaker: str, text: str, expressions: list | None = None,
-             station: str | None = None) -> int:
-    """Append a turn and return its index within the session. `station`: its station key, if any."""
+             station: str | None = None, mine: int | None = None) -> int:
+    """Append a turn and return its index within the session. `station`: its station key, if any.
+    `mine`: the 1-based `my_questions` item an interviewer turn asked."""
     with connect() as conn:
         (idx,) = conn.execute(
             "SELECT COUNT(*) FROM turns WHERE session_id = ?", (session_id,)
         ).fetchone()
         conn.execute(
-            "INSERT INTO turns (session_id, idx, speaker, text, expressions_json, station) VALUES (?, ?, ?, ?, ?, ?)",
-            (session_id, idx, speaker, text, json.dumps(expressions) if expressions is not None else None, station),
+            "INSERT INTO turns (session_id, idx, speaker, text, expressions_json, station, mine) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (session_id, idx, speaker, text, json.dumps(expressions) if expressions is not None else None, station, mine),
         )
     return idx
 
@@ -649,8 +651,19 @@ def expected_answers(brief_json: str | dict | None) -> int | None:
 
 
 def scored_count(answers: list[dict]) -> int:
-    """The answers that count towards `is_partial` (one place, so excluded entries are easy to add)."""
-    return len(answers)
+    """The answers that count towards `is_partial`: the non-custom ones (answers to your own questions don't count)."""
+    return len(non_custom(answers))
+
+
+def non_custom(answers: list[dict]) -> list[dict]:
+    """Report entries that count: answers to the candidate's own questions (`custom`) are left out."""
+    return [a for a in answers if not a.get("custom")]
+
+
+def counted_answers(answers: list[dict]) -> list[dict]:
+    """The entries behind a session's scores and trends: the non-custom ones, or all when every one is custom
+    (such a session is partial: `is_partial(len(non_custom(answers)))`)."""
+    return non_custom(answers) or list(answers)
 
 
 def _category_keys(report: dict | None) -> tuple[str, ...]:
@@ -687,8 +700,9 @@ def _session_summary(row: sqlite3.Row) -> dict:
         answers = report["answers"]
         rubric = brief_mod.report_rubric(report)  # the report's own criteria, not a fixed list
         d["criteria"] = {}
+        counted = counted_answers(answers)
         for c in rubric["criteria"]:
-            vals = [a["scores"][c["key"]] for a in answers if c["key"] in (a.get("scores") or {})]
+            vals = [a["scores"][c["key"]] for a in counted if c["key"] in (a.get("scores") or {})]
             d["criteria"][c["key"]] = round(sum(vals) / len(vals), 2) if vals else None
         d["criteria_hash"] = rubric["criteria_hash"]
         d["criteria_names"] = {c["key"]: c["name"] for c in rubric["criteria"]}
@@ -697,7 +711,7 @@ def _session_summary(row: sqlite3.Row) -> dict:
         d["avg_answer_seconds"] = report.get("avg_answer_seconds")
         d["answers"] = len(answers)
         d["partial"] = is_partial(scored_count(answers), expected_answers(brief_json))
-        d["by_category"] = category_averages(answers, _category_keys(report))
+        d["by_category"] = category_averages(counted, _category_keys(report))
         from .delivery import session_delivery  # late: delivery imports feedback, which imports db
 
         d["delivery_trend"] = session_delivery(answers)
@@ -749,8 +763,8 @@ def pack_report_history(pack_id: str, limit: int = 3, before: int | None = None)
         rows = conn.execute(sql, args).fetchall()
     for row in rows:
         report = json.loads(row["report_json"])
-        answers = report.get("answers") or []
-        if not answers or is_partial(scored_count(answers), expected_answers(row["brief_json"])):
+        answers = non_custom(report.get("answers") or [])
+        if not answers or is_partial(len(answers), expected_answers(row["brief_json"])):
             continue
         allowed = _category_keys(report)
         out.append({
