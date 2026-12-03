@@ -625,9 +625,32 @@ CRITERIA = ("relevance", "structure", "specificity", "evidence")
 MIN_SCORED_ANSWERS = 3
 
 
-def is_partial(scored_answers: int | None) -> bool:
-    """True when a report scored too few answers to be comparable. Unscored sessions are not partial."""
-    return scored_answers is not None and scored_answers < MIN_SCORED_ANSWERS
+def is_partial(scored_answers: int | None, expected: int | None = None) -> bool:
+    """True when a report scored too few answers to be comparable. Unscored sessions are not partial.
+
+    `expected`: the number of stations a stations session planned (see `expected_answers`), so a
+    complete 1- or 2-station interview isn't partial; None for every other format."""
+    threshold = min(MIN_SCORED_ANSWERS, expected) if expected else MIN_SCORED_ANSWERS
+    return scored_answers is not None and scored_answers < threshold
+
+
+def expected_answers(brief_json: str | dict | None) -> int | None:
+    """The number of stations in a session's brief snapshot when its format is stations, else None."""
+    if not brief_json:
+        return None
+    try:
+        snap = json.loads(brief_json) if isinstance(brief_json, str) else brief_json
+    except ValueError:
+        return None
+    fmt = snap.get("format") if isinstance(snap, dict) else None
+    if not isinstance(fmt, dict) or fmt.get("kind") != "stations":
+        return None
+    return len(fmt.get("stations") or []) or None
+
+
+def scored_count(answers: list[dict]) -> int:
+    """The answers that count towards `is_partial` (one place, so excluded entries are easy to add)."""
+    return len(answers)
 
 
 def _category_keys(report: dict | None) -> tuple[str, ...]:
@@ -649,6 +672,7 @@ def category_averages(answers: list[dict], allowed=None) -> dict[str, dict]:
 def _session_summary(row: sqlite3.Row) -> dict:
     d = dict(row)
     report = json.loads(d.pop("report_json")) if d.get("report_json") else None
+    brief_json = d.pop("brief_json", None)
     d["criteria"] = None
     d["criteria_hash"] = None
     d["criteria_names"] = None
@@ -672,7 +696,7 @@ def _session_summary(row: sqlite3.Row) -> dict:
         d["filler_count"] = (report.get("filler_words") or {}).get("count")
         d["avg_answer_seconds"] = report.get("avg_answer_seconds")
         d["answers"] = len(answers)
-        d["partial"] = is_partial(len(answers))
+        d["partial"] = is_partial(scored_count(answers), expected_answers(brief_json))
         d["by_category"] = category_averages(answers, _category_keys(report))
         from .delivery import session_delivery  # late: delivery imports feedback, which imports db
 
@@ -685,7 +709,7 @@ def pack_history(pack_id: str) -> list[dict]:
     with connect() as conn:
         rows = conn.execute(
             "SELECT s.id, s.pack_id, s.started_at, s.ended_at, s.overall_score, "
-            "s.recording_path IS NOT NULL AS has_recording, r.status AS report_status, r.report_json "
+            "s.recording_path IS NOT NULL AS has_recording, s.brief_json, r.status AS report_status, r.report_json "
             "FROM sessions s LEFT JOIN reports r ON r.session_id = s.id "
             "WHERE s.pack_id = ? AND s.ended_at IS NOT NULL ORDER BY s.started_at",
             (pack_id,),
@@ -712,7 +736,7 @@ def pack_report_history(pack_id: str, limit: int = 3, before: int | None = None)
     regenerated report only sees the sessions that preceded it.
     """
     sql = (
-        "SELECT s.started_at, r.report_json FROM sessions s JOIN reports r ON r.session_id = s.id "
+        "SELECT s.started_at, s.brief_json, r.report_json FROM sessions s JOIN reports r ON r.session_id = s.id "
         "WHERE s.pack_id = ? AND r.status = 'ready' AND r.report_json IS NOT NULL "
     )
     args: list = [pack_id]
@@ -726,7 +750,7 @@ def pack_report_history(pack_id: str, limit: int = 3, before: int | None = None)
     for row in rows:
         report = json.loads(row["report_json"])
         answers = report.get("answers") or []
-        if not answers or is_partial(len(answers)):
+        if not answers or is_partial(scored_count(answers), expected_answers(row["brief_json"])):
             continue
         allowed = _category_keys(report)
         out.append({
