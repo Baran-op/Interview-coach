@@ -33,7 +33,7 @@ from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import brief, db, delivery, drill, feedback, gpu, materials, prep, research, stt, tts, voice
+from . import brief, db, delivery, drill, feedback, gpu, materials, my_questions, prep, research, stt, tts, voice
 from .categories import resolve_category
 from .face import clean_face
 from .segments import clean_segments
@@ -188,6 +188,13 @@ app = FastAPI(title="Interview Coach", lifespan=lifespan)
 
 # ---------------------------------------------------------------- models --- #
 
+class MyQuestionIn(BaseModel):
+    text: str = Field("", max_length=1000)  # trimmed and capped by my_questions.clean
+    mode: Literal["must", "may"] = "may"
+    category: str | None = None
+    station: str | None = None
+
+
 class PackOptions(BaseModel):
     interview_type: Literal["behavioural", "technical", "mixed", "case", "roleplay"] = "mixed"
     stage: Literal["screen", "full", "final"] = "full"
@@ -197,6 +204,8 @@ class PackOptions(BaseModel):
     style: Literal["friendly", "neutral", "tough"] = "neutral"
     interviewer_name: str = "Alex"
     voice: str = tts.DEFAULT_VOICE
+    my_questions: list[MyQuestionIn] = Field(default_factory=list, max_length=50)
+    my_questions_in_order: bool = False
 
 
 class MaterialIn(BaseModel):
@@ -218,9 +227,18 @@ class PackIn(BaseModel):
     options: PackOptions = PackOptions()
 
 
-def _pack_data(pack: PackIn) -> dict:
-    """Validated pack data for db.create_pack / update_pack: needs some text, within the size cap."""
+def _pack_data(pack: PackIn, pack_id: str | None = None) -> dict:
+    """Validated pack data for db.create_pack / update_pack: needs some text, within the size cap.
+    `pack_id`: the pack being updated, whose current brief checks `my_questions` (stations, categories)."""
     data = pack.model_dump()
+    current = _current_brief(pack_id) if pack_id else None
+    b = current or brief.default_brief()
+    stations = [st["key"] for st in b["format"]["stations"]] if b["format"]["kind"] == "stations" else None
+    try:
+        data["options"]["my_questions"] = my_questions.clean(
+            data["options"].get("my_questions"), stations, [c["key"] for c in b["categories"]])
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
     if data["materials"] is not None:
         data["materials"] = materials.clean(data["materials"])
         total = materials.total_chars(data["materials"])
@@ -241,7 +259,8 @@ def _pack_out(pack: dict) -> dict:
     mats = db.pack_materials(pack)
     record = db.get_brief(pack["id"])
     stale = bool(record) and record["source_hash"] != brief.source_hash(mats)
-    return {**pack, "materials": mats, "brief_meta": brief.meta(record["brief"] if record else None, stale)}
+    opts = {"my_questions": [], "my_questions_in_order": False, **(pack.get("options") or {})}
+    return {**pack, "options": opts, "materials": mats, "brief_meta": brief.meta(record["brief"] if record else None, stale)}
 
 
 class SessionIn(BaseModel):
@@ -475,7 +494,7 @@ async def get_pack(pack_id: str):
 async def update_pack(pack_id: str, pack: PackIn):
     if not db.get_pack(pack_id):
         raise HTTPException(404, "Pack not found")
-    return _pack_out(db.update_pack(pack_id, _pack_data(pack)))
+    return _pack_out(db.update_pack(pack_id, _pack_data(pack, pack_id)))
 
 
 def _remove_files(paths: list[str]) -> None:
