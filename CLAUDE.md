@@ -30,7 +30,7 @@ plus the coaching improvements and the voice and face delivery stats (Phase H, H
 Phase I in `PLAN-brief.md` (materials in, interview brief out, so any profession works) is built: I0-I6 and I8,
 plus I7's docs. I7's end-to-end check with two fictional packs (about 26 Claude requests) waits for the user's
 approval; tick I7 once it has run.
-`PLAN-improvement.md` (your own questions in the interview, per-question feedback inside stations, an in-app assistant; agent team + judge): steps 1-8 and an in-app assistant (step 10, widened by the user to edits with guard rails) built on branch `improvement` (unit-tested and type-checked; the assistant panel was driven in a browser against a mocked API, nothing has run against Claude); step 9 (version history for brief regenerate) not started.
+`PLAN-improvement.md` (your own questions in the interview, per-question feedback inside stations, an in-app assistant; agent team + judge): steps 1-8 and an in-app assistant (step 10, widened by the user to edits with guard rails) built and merged into `main` (unit-tested and type-checked; the assistant panel was driven in a browser against a mocked API, nothing has run against Claude); step 9 (version history for brief regenerate) not started.
 `PLAN-voice.md` (Voice tab in Review: pitch over time, flat stretches, advice in the same report request) is built, V0-V12.
 Still open: V3's calibration (you record 12 Drill answers, run `scripts.voice_windows`, listen, then set the constants in
 `voice.py` and flip `FLAT_PROVISIONAL` in `frontend/src/voice/TurnVoice.tsx`) and V13's end-to-end check on one real interview.
