@@ -500,7 +500,13 @@ def entries_rule(brief: dict | None) -> str:
                 'station with a line such as "Station 2: ...". "question" is the station name and the first line of its '
                 'scenario, "category" is the station\'s category, "station" is the station key given in the list below, and '
                 '"question_turn" is the interviewer turn that opened it. Fold everything said in the station (the scenario, '
-                'follow-ups and answers) into its entry. A station that was not reached gets no entry; say so in "summary". '
+                'follow-ups and answers) into its entry: the station is what gets scored. Inside each station entry, list '
+                '"parts": one per main prompt or follow-up question the interviewer asked in that station, in order, at most 6. '
+                'Each part has "question_turn" (the turn number of that interviewer line), "question" (shortened if long), '
+                '"answer_summary" (1-2 sentences on what the candidate said to it), "tips" (1 or 2 short, concrete tips) and '
+                '"better_answer" (a stronger answer to that question alone, 60 to 100 words, in the first person, with the same '
+                'rules as "better_answer" below). Parts get no scores. '
+                'A station that was not reached gets no entry; say so in "summary". '
                 'Skip the welcome and the close.' + (' Also judge the questions the candidate asked at the end, in "summary" '
                                                       'only (not as an entry).' if f["candidate_questions"] else '')
                 + "\n  Stations: " + "; ".join(f"{s['key']} = {s['name']} ({s['category']}, {s['minutes']} min)" for s in f["stations"]) + ".")
@@ -515,6 +521,11 @@ def entries_rule(brief: dict | None) -> str:
     if f["candidate_questions"]:
         out += ' Also judge the questions the candidate asked at the end, in "summary" only (not as an entry).'
     return out
+
+
+# The "parts" lines of the report's example JSON, for a stations brief only (PLAN-improvement step 2).
+PARTS_EXAMPLE = (',\n      "parts": [\n        {"question_turn": 0, "question": "one prompt or follow-up in the station", '
+                 '"answer_summary": "1-2 sentences", "tips": ["string"], "better_answer": "60 to 100 words"}\n      ]')
 
 
 def scoring_values(brief: dict | None) -> dict[str, str]:
@@ -532,6 +543,7 @@ def scoring_values(brief: dict | None) -> dict[str, str]:
         "followup_criteria": followup_criteria(b),
         "example_category": example,
         "station_field": '\n      "station": "station key",' if stations else "",
+        "parts_field": PARTS_EXAMPLE if stations else "",
         "turn_note": ('"question_turn" is the turn number of the interviewer line that opened the station.' if stations else
                       '"question_turn" is the turn number of the interviewer line that asked the main question.'),
     }

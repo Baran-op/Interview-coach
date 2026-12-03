@@ -36,7 +36,7 @@ Return ONLY a JSON object, with no markdown fences and no other text, in exactly
       "answer_summary": "1-2 sentences on what the candidate said",
       "scores": {json_scores},
       "better_answer": "string",
-      "tips": ["string", "string"]
+      "tips": ["string", "string"]{parts_field}
     }
   ],
   "top_fixes": ["string", "string", "string"],

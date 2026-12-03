@@ -166,7 +166,53 @@ def report_schema(brief: dict | None = None, voice: bool = False) -> dict:
         answer["properties"]["voice_advice"] = VOICE_ADVICE_SCHEMA
     if brief and brief["format"]["kind"] == "stations":
         answer["properties"]["station"] = {"type": "string", "enum": [st["key"] for st in brief["format"]["stations"]]}
+        answer["properties"]["parts"] = PARTS_SCHEMA
     return _report_schema(answer)
+
+
+# Unscored per-question feedback inside a station entry (PLAN-improvement step 2).
+PARTS_SCHEMA = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "properties": {
+            "question_turn": {"type": ["integer", "null"]},
+            "question": {"type": "string"},
+            "answer_summary": {"type": "string"},
+            "tips": {"type": "array", "items": {"type": "string"}},
+            "better_answer": {"type": "string"},
+        },
+        "required": ["question_turn", "question", "answer_summary", "tips", "better_answer"],
+    },
+}
+MAX_PARTS_PER_STATION = 6
+MAX_PARTS_PER_REPORT = 18
+
+
+def clean_parts(raw, start: int | None, end: int | None) -> list[dict]:
+    """A station entry's `parts`: strings coerced, 1-2 tips, at most MAX_PARTS_PER_STATION. A part's
+    `question_turn` is kept only if it is an int in the station's turns [start, end) (end None: open), else null.
+    Parts never carry scores."""
+    out = []
+    for p in raw if isinstance(raw, list) else []:
+        if not isinstance(p, dict):
+            continue
+        question = str(p.get("question") or "").strip()
+        if not question:
+            continue
+        qt = p.get("question_turn")
+        ok = (isinstance(qt, int) and not isinstance(qt, bool) and start is not None
+              and qt >= start and (end is None or qt < end))
+        out.append({
+            "question_turn": qt if ok else None,
+            "question": question,
+            "answer_summary": str(p.get("answer_summary") or ""),
+            "tips": [str(t) for t in (p.get("tips") if isinstance(p.get("tips"), list) else []) if t][:2],
+            "better_answer": str(p.get("better_answer") or ""),
+        })
+        if len(out) >= MAX_PARTS_PER_STATION:
+            break
+    return out
 
 
 def _report_schema(answer: dict) -> dict:
@@ -246,7 +292,19 @@ def normalise(raw: dict, turns: list[dict], brief: dict | None = None, evidence:
         if stations and a.get("station") in stations:
             entry["station"] = a["station"]
         entry["_raw_advice"] = a.get("voice_advice")
+        entry["_raw_parts"] = a.get("parts") if stations else None
         answers.append(entry)
+    starts = sorted(e["question_turn"] for e in answers if isinstance(e["question_turn"], int))
+    left = MAX_PARTS_PER_REPORT
+    for entry in answers:
+        raw_parts = entry.pop("_raw_parts")
+        if not raw_parts or left <= 0:
+            continue
+        qt = entry["question_turn"]
+        end = next((s for s in starts if qt is not None and s > qt), None)
+        if parts := clean_parts(raw_parts, qt, end)[:left]:
+            entry["parts"] = parts
+            left -= len(parts)
     for entry in answers:
         raw_advice = entry.pop("_raw_advice")
         if not evidence or not raw_advice:
@@ -325,6 +383,25 @@ def _face_moments_md(d: dict | None) -> list[str]:
     return [*lines, ""] if moments else []
 
 
+def _parts_md(n: int, parts: list[dict] | None) -> list[str]:
+    """A station's unscored per-question feedback, nested under the station."""
+    out = []
+    for j, p in enumerate(parts or [], 1):
+        out += [
+            f"#### {n}.{j} {p['question']}",
+            "",
+            f"**What you said:** {p['answer_summary']}",
+            "",
+            *[f"- {t}" for t in p["tips"]],
+            *([""] if p["tips"] else []),
+            "**A stronger answer:**",
+            "",
+            *[f"> {line}" if line else ">" for line in p["better_answer"].splitlines()],
+            "",
+        ]
+    return out
+
+
 def to_markdown(report: dict, pack: dict, session: dict, turns: list[dict] | None = None) -> str:
     from datetime import datetime
 
@@ -373,6 +450,7 @@ def to_markdown(report: dict, pack: dict, session: dict, turns: list[dict] | Non
             "",
             *[f"> {line}" if line else ">" for line in a["better_answer"].splitlines()],
             "",
+            *_parts_md(i, a.get("parts")),
         ]
     if turns:
         name = (pack.get("options") or {}).get("interviewer_name") or "Interviewer"

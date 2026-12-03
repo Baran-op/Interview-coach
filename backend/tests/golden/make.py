@@ -11,8 +11,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from backend import brain, drill, feedback, prep
-from backend.tests.golden.fixtures import FIXES, HISTORY, PACKS, VOICE_EVIDENCE
+from backend import brain, brief, drill, feedback, prep
+from backend.tests.golden.fixtures import DOCTOR, DOCTOR_BRIEF_RAW, FIXES, HISTORY, PACKS, VOICE_EVIDENCE
 
 GOLDEN_DIR = Path(__file__).parent
 
@@ -38,6 +38,9 @@ def render_all() -> dict[str, str]:
     out["consultant-feedback-voice.txt"] = feedback._system_prompt(PACKS["consultant"], evidence=VOICE_EVIDENCE)
     out["report_schema_voice.json"] = json.dumps(feedback.report_schema(None, voice=True), indent=2, sort_keys=True) + "\n"
     out["report_schema.json"] = json.dumps(feedback.REPORT_SCHEMA, indent=2, sort_keys=True) + "\n"
+    stations = brief.clean_brief(DOCTOR_BRIEF_RAW)  # PLAN-improvement step 2: station entries with parts
+    out["doctor-feedback-stations.txt"] = feedback._system_prompt(DOCTOR, brief=stations)
+    out["report_schema_stations.json"] = json.dumps(feedback.report_schema(stations), indent=2, sort_keys=True) + "\n"
     out["drill_schema.json"] = json.dumps(drill.SCHEMA, indent=2, sort_keys=True) + "\n"
     return out
 

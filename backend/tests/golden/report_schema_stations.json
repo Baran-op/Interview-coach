@@ -1,0 +1,159 @@
+{
+  "properties": {
+    "answers": {
+      "items": {
+        "properties": {
+          "answer_summary": {
+            "type": "string"
+          },
+          "better_answer": {
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "clinical",
+              "portfolio",
+              "other"
+            ],
+            "type": "string"
+          },
+          "competency": {
+            "type": "string"
+          },
+          "parts": {
+            "items": {
+              "properties": {
+                "answer_summary": {
+                  "type": "string"
+                },
+                "better_answer": {
+                  "type": "string"
+                },
+                "question": {
+                  "type": "string"
+                },
+                "question_turn": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "tips": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "question_turn",
+                "question",
+                "answer_summary",
+                "tips",
+                "better_answer"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "question": {
+            "type": "string"
+          },
+          "question_turn": {
+            "type": "integer"
+          },
+          "scores": {
+            "properties": {
+              "clinical_reasoning": {
+                "maximum": 5,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "communication": {
+                "maximum": 5,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "insight": {
+                "maximum": 5,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "clinical_reasoning",
+              "communication",
+              "insight"
+            ],
+            "type": "object"
+          },
+          "station": {
+            "enum": [
+              "clinical",
+              "portfolio"
+            ],
+            "type": "string"
+          },
+          "tips": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "question_turn",
+          "question",
+          "answer_summary",
+          "scores",
+          "better_answer",
+          "tips"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "previous_fixes": {
+      "items": {
+        "properties": {
+          "evidence": {
+            "type": "string"
+          },
+          "fix": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "improved",
+              "partly",
+              "not_yet",
+              "not_tested"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "fix",
+          "status"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "top_fixes": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "summary",
+    "answers",
+    "top_fixes"
+  ],
+  "type": "object"
+}

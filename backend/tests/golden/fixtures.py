@@ -72,3 +72,46 @@ VOICE_EVIDENCE = {
         }],
     },
 }
+
+
+# A fictional two-station medical pack and its raw brief (PLAN-improvement step 2): the stations report prompt and schema.
+DOCTOR = {
+    "id": "golden-doctor",
+    "title": "Core Surgical Training @ Northvale Deanery",
+    "role": "CT1 Core Surgical Trainee",
+    "company": "Northvale Deanery",
+    "jd": "",
+    "profile": "",
+    "company_notes": "",
+    "options": {"interview_type": "mixed", "stage": "full", "num_questions": 2, "minutes": None,
+                "difficulty": "medium", "style": "neutral", "interviewer_name": "Dr Hale", "voice": "bf_emma"},
+}
+
+DOCTOR_BRIEF_RAW = {
+    "field": "Medicine", "role": "CT1 Core Surgical Trainee", "organisation": "Northvale Deanery", "level": "Entry",
+    "format": {"kind": "stations", "summary": "Two 10-minute stations.", "total_minutes": 20, "opening": False,
+               "candidate_questions": False, "panel": [],
+               "stations": [
+                   {"key": "clinical", "name": "Clinical scenario", "minutes": 10, "category": "clinical",
+                    "brief": "An acute surgical patient.",
+                    "scenario": "A 68-year-old is breathless on day 2 after a bowel resection."},
+                   {"key": "portfolio", "name": "Portfolio", "minutes": 10, "category": "portfolio",
+                    "brief": "Talk through your portfolio.", "scenario": None},
+               ]},
+    "criteria": [
+        {"key": "clinical_reasoning", "name": "Clinical reasoning", "description": "Safe, prioritised thinking.",
+         "anchors": {"1": "unsafe", "3": "safe but slow", "5": "safe and prioritised"}, "source": "provided", "scale_note": ""},
+        {"key": "communication", "name": "Communication", "description": "Clear and structured.",
+         "anchors": {"1": "unclear", "3": "mostly clear", "5": "clear throughout"}, "source": "provided", "scale_note": ""},
+        {"key": "insight", "name": "Insight", "description": "Reflects on limits and learning.",
+         "anchors": {"1": "none", "3": "some", "5": "clear and honest"}, "source": "inferred", "scale_note": ""},
+    ],
+    "categories": [
+        {"key": "clinical", "label": "Clinical", "description": "Acute scenarios.", "structure_hint": "ABCDE",
+         "scoring_note": "", "target_seconds": None},
+        {"key": "portfolio", "label": "Portfolio", "description": "Your achievements.", "structure_hint": "",
+         "scoring_note": "", "target_seconds": [60, 120]},
+    ],
+    "competencies": ["acute care"], "likely_questions": [], "probes": [], "facts": [],
+    "candidate_summary": "", "candidate_facts": "", "assumptions": [],
+}
