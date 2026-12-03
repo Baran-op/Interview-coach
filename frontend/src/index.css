@@ -438,6 +438,7 @@ table.sessions .strong { font-weight: 700; }
 .drill-chips .chip { margin-left: 0; margin-right: 6px; }
 .drill-custom { display: flex; gap: 6px; margin-top: 8px; }
 .drill-custom input { flex: 1; min-width: 0; }
+.drill-save-mine { align-self: flex-start; }
 .drill-main { display: flex; flex-direction: column; gap: 12px; }
 .drill-main h2 { font-size: 1.15rem; line-height: 1.4; margin: 0; }
 .drill-main .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
