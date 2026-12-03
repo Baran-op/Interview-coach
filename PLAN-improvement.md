@@ -1,7 +1,9 @@
 # PLAN-improvement.md: review of three user-reported problems
 
 A team of review agents wrote this: a researcher/designer, a critic arguing against each idea, and a judge who
-checked the disputed claims in the code and ruled. Nothing here is built yet. The build order is at the end.
+checked the disputed claims in the code and ruled. Steps 1-8 of the build order are built on branch `improvement` by three parallel agent tracks (backend stations,
+backend own questions, frontend) and merged; they are unit-tested and type-checked but not yet run in a browser or
+against Claude. Steps 9-10 are not started.
 
 ## The three problems
 
@@ -94,20 +96,20 @@ override flags itself, so the rule is to never give it those flags.)
 
 ## Build order (one commit per step)
 
-1. **Partial threshold fix** (`db.is_partial(scored, expected)`).
+1. [x] **Partial threshold fix** (`db.is_partial(scored, expected)`).
    - Tests: 2/2 stations not partial; 1/2 partial; conversation with 2 answers partial; with 3, not.
    - A 2-station session appears in History trends and `pack_report_history`.
-2. **Stations `parts`:** the schema, the `clean` caps and the `entries_rule` text.
+2. [x] **Stations `parts`:** the schema, the `clean` caps and the `entries_rule` text.
    - Add a new stations golden. Default and conversation goldens stay unchanged.
    - `overall_score` still averages over stations.
-3. **Review:** station grouping, parts and the Final result card.
+3. [x] **Review:** station grouping, parts and the Final result card.
    - `tsc -b` and the build pass. Older reports without parts render as before.
-4. **`my_questions` in pack options and on Setup,** with a validator. An old pack loads with `[]`.
-5. **`{my_questions}` slot, `[mine N]` tag, the turn's `mine` field.**
+4. [x] **`my_questions` in pack options and on Setup,** with a validator. An old pack loads with `[]`.
+5. [x] **`{my_questions}` slot, `[mine N]` tag, the turn's `mine` field.**
    - Goldens are byte-identical when the list is empty. The tag is stripped from speech.
-6. **Custom answers marked locally and left out of `overall_score`, trends and the history block,** plus the "Yours" badge.
-7. **Drill lists `my_questions`** (source `mine`).
-8. **Ask-next queue.** The text reaches Claude on the next turn only, is never stored in turns, and the route returns 409
+6. [x] **Custom answers marked locally and left out of `overall_score`, trends and the history block,** plus the "Yours" badge.
+7. [x] **Drill lists `my_questions`** (source `mine`).
+8. [x] **Ask-next queue.** The text reaches Claude on the next turn only, is never stored in turns, and the route returns 409
    once the session has ended.
 9. *(Later)* Brief version history and Undo on the Brief page.
 10. *(Later, optional)* Assistant Phase A, read-only.

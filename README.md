@@ -167,6 +167,11 @@ The chips under each interviewer message show the expression tags parsed from th
   placeholder like `[% improvement]`. If a report fails, the Review page has a **Try again**
   button, which costs one more request.
 - **Sessions build on each other.** A new session of a pack is told (privately) what earlier non-partial sessions asked and scored, so it re-tests your weakest area with a new question and doesn't repeat questions that scored 4 or more. The report has a "Since last time" section saying whether the previous session's top fixes improved, partly, not yet or weren't tested. No extra requests.
+- **Station interviews** (a brief with stations, such as an MMI or OSCE): each station keeps one scored entry, as real
+  station marking does, and inside it the report adds unscored per-question feedback (what you said, 1-2 tips and a
+  stronger answer for each question or follow-up, up to 6 per station). Review groups the answers under each station
+  and the Summary tab has a **Final result** card with the overall score and each station's score. An interview that
+  reached all of its 1 or 2 stations is no longer marked partial.
 - To help count fillers, Whisper is prompted to keep "um"/"uh" instead of cleaning them up.
 
 Packs, sessions, turns (with timings) and reports are stored in `data/interview.db`, and
@@ -226,9 +231,18 @@ deletes the brief and goes back to today's standard interview.
   interview the timer shows `elapsed / total`. Each of your answers reaches the interviewer
   with a hidden time note, so it can pace itself and wrap up on time; the note isn't saved
   in your transcript.
+- **My questions** (Setup, Interview group): up to 10 questions of your own, each *Must ask* (at most 5) or
+  *May ask*, with an optional question type and, on a stations brief, the station it belongs to. Tick **Ask must-ask
+  questions in this order** to fix the order. The interviewer asks them in its own words and marks them privately;
+  the report scores them with a **Yours** badge but leaves them out of the overall score, trends and the history the
+  next session sees, since you knew them in advance. Drill lists them first, and **Save to my questions** in Drill
+  adds a question you typed there.
+- **Ask me this next** (a collapsed box on the Interview page, during your turn): the interviewer gets the text with
+  your next answer only, as a hidden note like the time note, and asks it as its next main question. It isn't saved
+  in your transcript.
 - **History** (top right) lists each pack with:
   - your number of sessions, latest and best score, and change since the first session
-    (sessions with fewer than 3 scored answers are marked "partial" and left out of these stats);
+    (sessions with fewer than 3 scored answers, or that skipped a station of a 1- or 2-station interview, are marked "partial" and left out of these stats);
   - a chart of the overall score per session (hover for the per-criterion breakdown,
     click a point to open that review), which can switch to one line per question type;
   - a "By question type" table (type, answers, first, latest and best score; partial sessions
@@ -308,6 +322,7 @@ those words automatically.
 | GET | `/packs`, `/packs/{id}` | List or load packs. `/packs/{id}` adds `materials` (a pack saved before materials existed shows its old fields as up to three `synthetic: true` materials) and `brief_meta` (`{exists, kind, total_minutes, stations: [{name, minutes}], stale, to_confirm}`) |
 | POST | `/sessions` | `{pack_id}` → streams the opening line (see below) |
 | POST | `/sessions/{id}/turn` | Multipart `audio` (WAV) or JSON `{text}`, plus optional `face` (JSON string / key: per-answer face stats, validated and stored in `turns.face_json`) and, with audio, `segments` (JSON list of `{start_ms, end_ms}` speech segments on the session clock, validated and stored in `turns.segments_json`) → streams the reply |
+| POST | `/sessions/{id}/queue` | Ask me this next: `{text}` (1-300 chars) goes to the interviewer with your next answer only, after the time note; never stored in turns; a new one replaces the last → `{queued: true}`. 404 not live, 409 ended, 422 empty/too long |
 | POST | `/sessions/{id}/end` | `{timeline:[{turn_idx,t_start_ms,t_end_ms,t_listen_ms?}], score?:true}`: closes the Claude client, stores turn timings, starts the report (not with `score:false`, used before discarding). Also sent by the browser on tab close, and by the server for idle interviews |
 | POST | `/sessions/{id}/recording` | Multipart `recording` (.webm) |
 | GET | `/sessions/{id}/recording` | The recording (range requests supported for seeking; `?download=1` to save) |
