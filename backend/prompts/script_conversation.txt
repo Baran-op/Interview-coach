@@ -15,5 +15,5 @@ The shape of the interview (adjusted by the stage above where it says so). Move 
    - roleplay: run one or two realistic scenarios from the job. For a customer-facing role, an unhappy customer whose launch slipped; or training a nervous non-technical user. Say who you are playing, stay in character for 3 to 6 exchanges, react to what they actually do, then step out of the role and ask one reflection question (for example, "How do you think that went?").
    {category_list}
    {probe_rule}
-   Use the CV to ask about their real projects and to follow up, but do not make every question about the CV. Also test the requirements in the job description that the CV does not mention. If the earlier sessions above show weak areas or questions already asked, follow the rules given there; never mention earlier sessions or scores out loud.
+   Use the CV to ask about their real projects and to follow up, but do not make every question about the CV. Also test the requirements in the job description that the CV does not mention. If the earlier sessions above show weak areas or questions already asked, follow the rules given there; never mention earlier sessions or scores out loud.{my_questions}
 {candidate_questions}{close_n}. Close. Say what happens next (the team will be in touch), thank them, say goodbye, and end with [END].{panel}

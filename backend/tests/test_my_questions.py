@@ -3,7 +3,8 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import db, main, my_questions
+from backend import brain, db, main, my_questions
+from backend.tests.golden.fixtures import CONSULTANT, HISTORY, MY_QUESTIONS
 from backend.tests.test_format import STATIONS
 
 KEYS = [s["key"] for s in STATIONS["format"]["stations"]]
@@ -87,3 +88,54 @@ def test_pack_routes(client):
     r = put([{"text": "Q", "station": KEYS[2], "category": "ethics"}])
     assert r.status_code == 200, r.text
     assert r.json()["options"]["my_questions"] == [{"text": "Q", "mode": "may", "category": "ethics", "station": KEYS[2]}]
+
+
+# ------------------------------------------------------------ step 5 --- #
+
+def test_parse_mine_tag():
+    p = brain.parse_tags("[mine 2] [curious] Tell me about a failure. [nod] Take your time.")
+    assert p.mine == 2 and p.station is None
+    assert p.text == "Tell me about a failure. Take your time."
+    assert [e["tag"] for e in p.expressions] == ["curious", "nod"]
+    assert brain.parse_tags("[station 1][Mine3] Hi.").mine == 3
+    assert brain.parse_tags("[station 1][Mine3] Hi.").station == 1
+    assert brain.parse_tags("[smile] Hi.").mine is None
+
+
+def test_block_empty_and_conversation():
+    assert brain.my_questions_block({}, None) == ""
+    assert brain.my_questions_block({"my_questions": []}, STATIONS) == ""
+    text = brain.my_questions_block({"my_questions": MY_QUESTIONS}, None)
+    assert text.startswith("\n   ") and "[mine N]" in text and "in this order" not in text
+    assert "     1. Tell me" in text and "     3. Why consulting" in text and "     2. How would" in text
+    assert text.index("Must ask") < text.index("1. Tell") < text.index("May ask") < text.index("2. How")
+
+
+def test_block_stations_groups_by_station():
+    qs = [{"text": "A", "mode": "must", "station": KEYS[2]}, {"text": "B", "mode": "may", "station": KEYS[0]},
+          {"text": "C", "mode": "must", "station": "gone"}]
+    text = brain.my_questions_block({"my_questions": qs, "my_questions_in_order": True}, STATIONS)
+    names = [s["name"] for s in STATIONS["format"]["stations"]]
+    assert text.index(f"Station 1, {names[0]}:") < text.index("2. (may ask) B") < text.index(f"Station 3, {names[2]}:")
+    assert text.index(f"Station 3, {names[2]}:") < text.index("1. (must ask) A") < text.index("Any station:")
+    assert "3. (must ask) C" in text and "Station 2," not in text and "in the order given" in text
+    prompt = brain.build_system_prompt({**CONSULTANT, "options": {**CONSULTANT["options"], "my_questions": qs}},
+                                       None, STATIONS)
+    assert "1. (must ask) A" in prompt and "{my_questions}" not in prompt
+
+
+def test_history_exemption_only_with_must_ask():
+    may_only = {**CONSULTANT, "options": {**CONSULTANT["options"],
+                                          "my_questions": [{"text": "Q", "mode": "may"}]}}
+    assert "exception" not in brain.build_system_prompt(may_only, HISTORY)
+    must = {**CONSULTANT, "options": {**CONSULTANT["options"], "my_questions": MY_QUESTIONS}}
+    assert "own must-ask questions are the exception" in brain.build_system_prompt(must, HISTORY)
+    assert "exception" not in brain.history_block(HISTORY)
+
+
+def test_turn_stores_mine(client):
+    pack = db.create_pack({"title": "t", "jd": "j"})
+    sid = db.create_session(pack["id"])
+    db.add_turn(sid, "interviewer", "Q", mine=2)
+    db.add_turn(sid, "candidate", "A")
+    assert [t["mine"] for t in db.list_turns(sid)] == [2, None]

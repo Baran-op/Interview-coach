@@ -322,6 +322,8 @@ async def speak(
 
     producer = asyncio.create_task(produce())
     full_text, expressions, is_final, index = "", [], False, 0
+    mine: int | None = None  # [mine N] on this reply, when N is one of the pack's my_questions
+    n_mine = len(my_questions.of(live.options))
     turn_idx: int | None = None
     reply_idx = db.next_turn_idx(session_id)  # session lock prevents races
     first_audio_ms = None
@@ -338,6 +340,8 @@ async def speak(
                 return
             parsed, job = item
             is_final = is_final or parsed.is_final
+            if parsed.mine is not None and 1 <= parsed.mine <= n_mine and mine is None:
+                mine = parsed.mine
             if parsed.station is not None and live.plan and 1 <= parsed.station <= len(live.plan):
                 i = parsed.station - 1
                 if live.station != i:
@@ -373,7 +377,7 @@ async def speak(
             index += 1
         if full_text:
             turn_idx = db.add_turn(session_id, "interviewer", full_text, expressions,
-                                   live.station_key(int(time.time() * 1000)))
+                                   live.station_key(int(time.time() * 1000)), mine)
         yield _line({
             "type": "done",
             "turn_idx": turn_idx,
@@ -389,7 +393,7 @@ async def speak(
         if not producer.done():
             producer.cancel()
         if full_text and turn_idx is None:  # stream cut short: keep what was said
-            db.add_turn(session_id, "interviewer", full_text, expressions, live.station_key(int(time.time() * 1000)))
+            db.add_turn(session_id, "interviewer", full_text, expressions, live.station_key(int(time.time() * 1000)), mine)
         live.last_active = time.monotonic()
         if live.lock.locked():
             live.lock.release()
