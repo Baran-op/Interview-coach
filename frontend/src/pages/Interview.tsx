@@ -5,7 +5,7 @@ import { Avatar, AvatarController, avatarAvailable } from '../avatar/Avatar'
 import { SessionRecorder, getRecordMode } from '../audio/recorder'
 import { TurnListener, type SpeechSegment } from '../audio/vad'
 import { encodeWav } from '../audio/wav'
-import Dropdown from '../components/Dropdown'
+import Dropdown, { Chevron } from '../components/Dropdown'
 import { FaceTracker, faceModelAvailable, getFaceTracking } from '../face/FaceTracker'
 
 type Phase =
@@ -804,9 +804,72 @@ export default function Interview({ pack, onExit, onReview }: Props) {
               Send
             </button>
           </div>
+          {live && <AskNext sessionId={sessionRef.current} enabled={phase === 'listening'} interviewer={interviewer} />}
         </section>
       </div>
     </div>
+  )
+}
+
+/**
+ * "Ask me this next": the interviewer gets the text as its next main question (next turn only, never in the transcript).
+ * Collapsed by default; usable only on your turn, not while the interviewer is thinking or speaking.
+ */
+function AskNext({ sessionId, enabled, interviewer }: { sessionId: string | null; enabled: boolean; interviewer: string }) {
+  const [text, setText] = useState('')
+  const [sending, setSending] = useState(false)
+  const [queued, setQueued] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const can = enabled && !!sessionId && !sending
+  const send = async () => {
+    const t = text.trim()
+    if (!sessionId || !t) return
+    setSending(true)
+    setError(null)
+    try {
+      await api.queueQuestion(sessionId, t.slice(0, 300))
+      setQueued(t)
+      setText('')
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setSending(false)
+    }
+  }
+  return (
+    <details className="disclosure plain ask-next">
+      <summary>
+        <span className="small">Ask me this next</span>
+        <Chevron />
+      </summary>
+      <div className="ask-next-body">
+        <div className="ask-next-row">
+          <input
+            aria-label="Question for the interviewer to ask next"
+            maxLength={300}
+            value={text}
+            placeholder={enabled ? 'A question you want next…' : `Wait for your turn`}
+            disabled={!can}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                void send()
+              }
+            }}
+          />
+          <button className="small" disabled={!can || !text.trim()} onClick={() => void send()}>
+            {sending ? 'Queuing…' : 'Queue'}
+          </button>
+        </div>
+        {queued && !error && (
+          <p className="muted small" role="status">
+            Queued: {interviewer} will ask it after your next answer (only that turn, and it isn't saved in the transcript).
+          </p>
+        )}
+        {error && <div className="banner error">{error}</div>}
+      </div>
+    </details>
   )
 }
 

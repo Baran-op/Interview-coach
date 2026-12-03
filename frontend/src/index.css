@@ -547,6 +547,12 @@ details.assumption[open] .assumption-text { white-space: normal; }
 .drill-history tr.earlier td { color: var(--muted); opacity: 0.7; }
 
 /* Station card (Interview, stations briefs) */
+.ask-next { margin-top: 8px; }
+.ask-next > summary { gap: 8px; color: var(--muted); }
+.ask-next-body { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.ask-next-row { display: flex; gap: 8px; align-items: center; }
+.ask-next-row input { flex: 1; min-width: 0; }
+.ask-next-body p { margin: 0; }
 .station-card { margin-bottom: 12px; padding: 12px 14px; border: 1px solid var(--text); border-radius: var(--radius-sm); background: var(--surface); box-shadow: var(--shadow-sm); }
 .station-card.collapsed { padding: 8px 14px; }
 .station-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
