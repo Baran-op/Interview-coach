@@ -442,6 +442,10 @@ export interface AnswerDelivery extends VoiceDelivery, FaceDelivery {
   i_count: number
   we_count: number
   numbers: number
+  /** Unexplained jargon and acronyms (count of occurrences); missing on reports made before it was measured. */
+  jargon?: number
+  /** Up to 5 distinct unexplained terms, first appearance first. */
+  jargon_terms?: string[]
   pauses_over_1s: number | null
   target: [number, number] | null
   flag: 'short' | 'long' | null
@@ -513,7 +517,8 @@ export interface HistorySession {
   answers: number | null
   partial: boolean
   by_category: Record<string, { average: number; answers: number }>
-  delivery_trend: { pitch_range_st: number | null; trail_off_pct: number | null; on_screen_pct: number | null } | null
+  /** Medians per session; `wpm` is missing on responses from before it was added. */
+  delivery_trend: { wpm?: number | null; pitch_range_st: number | null; trail_off_pct: number | null; on_screen_pct: number | null } | null
 }
 
 export interface PackHistory {

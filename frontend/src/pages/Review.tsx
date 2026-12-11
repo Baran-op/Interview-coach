@@ -690,6 +690,13 @@ function DeliveryTiles({ d }: { d: AnswerDelivery }) {
   tiles.push({ value: String(d.numbers), label: d.numbers === 1 ? 'number' : 'numbers', bad: d.numbers === 0 })
   tiles.push({ value: String(d.fillers), label: d.fillers === 1 ? 'filler' : 'fillers', bad: d.fillers >= 5 })
   tiles.push({ value: String(d.hedges), label: d.hedges === 1 ? 'hedge' : 'hedges', bad: d.hedges >= 3 })
+  const jargonTerms = d.jargon_terms ?? []
+  if (d.jargon)
+    tiles.push({
+      value: String(d.jargon),
+      label: 'jargon',
+      title: jargonTerms.length ? `Terms used without explaining them: ${jargonTerms.join(', ')}` : undefined,
+    })
   if (d.pauses_over_1s) tiles.push({ value: String(d.pauses_over_1s), label: d.pauses_over_1s === 1 ? 'long pause' : 'long pauses', bad: true })
   const flags = d.voice_flags ?? []
   if (flags.length > 0) tiles.push({ value: flags.map((f) => VOICE_FLAG_LABEL[f]).join(', '), label: 'voice', bad: true, title: voiceTooltip(d) || undefined })
@@ -699,14 +706,19 @@ function DeliveryTiles({ d }: { d: AnswerDelivery }) {
   const faceFlags = (d.face_flags ?? []).filter((f) => f !== 'low_eye_contact')
   if (faceFlags.length > 0) tiles.push({ value: faceFlags.map((f) => FACE_FLAG_LABEL[f]).join(', '), label: 'face', bad: true, title: faceTip })
   return (
-    <div className="mini-stats" role="list" aria-label="Delivery">
-      {tiles.map((t) => (
-        <div key={t.label} role="listitem" className="mini-stat" title={t.title} tabIndex={t.title ? 0 : undefined}>
-          <div className={`n ${t.bad ? 'out-of-target' : ''}`}>{t.value}</div>
-          <div className="muted small">{t.label}</div>
-        </div>
-      ))}
-    </div>
+    <>
+      <div className="mini-stats" role="list" aria-label="Delivery">
+        {tiles.map((t) => (
+          <div key={t.label} role="listitem" className="mini-stat" title={t.title} tabIndex={t.title ? 0 : undefined}>
+            <div className={`n ${t.bad ? 'out-of-target' : ''}`}>{t.value}</div>
+            <div className="muted small">{t.label}</div>
+          </div>
+        ))}
+      </div>
+      {d.jargon && jargonTerms.length > 0 ? (
+        <p className="muted small">Jargon used without explaining it: {jargonTerms.join(', ')}</p>
+      ) : null}
+    </>
   )
 }
 

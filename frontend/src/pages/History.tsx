@@ -312,7 +312,7 @@ function EarlierTable({ sessions, onDelete }: { sessions: HistorySession[]; onDe
   )
 }
 
-/** Median pitch range, trailing-off share and eye contact per counted session; a dash where there is no data. */
+/** Median pace, pitch range, trailing-off share and eye contact per counted session; a dash where there is no data. */
 function DeliveryTable({ sessions }: { sessions: HistorySession[] }) {
   if (!sessions.some((s) => s.delivery_trend && Object.values(s.delivery_trend).some((v) => v != null))) return null
   const cell = (v: number | null | undefined, unit: string, nd = 1) => (v != null ? `${v.toFixed(nd)}${unit}` : '–')
@@ -330,6 +330,9 @@ function DeliveryTable({ sessions }: { sessions: HistorySession[] }) {
             <tr>
               <th scope="col">Date</th>
               <th scope="col" className="num">
+                Pace
+              </th>
+              <th scope="col" className="num">
                 Pitch range
               </th>
               <th scope="col" className="num">
@@ -344,6 +347,7 @@ function DeliveryTable({ sessions }: { sessions: HistorySession[] }) {
             {[...sessions].reverse().map((s) => (
               <tr key={s.id}>
                 <td>{fmtDateTime(s.started_at)}</td>
+                <td className="num">{cell(s.delivery_trend?.wpm, ' wpm', 0)}</td>
                 <td className="num">{cell(s.delivery_trend?.pitch_range_st, ' st')}</td>
                 <td className="num">{cell(s.delivery_trend?.trail_off_pct, '%', 0)}</td>
                 <td className="num">{cell(s.delivery_trend?.on_screen_pct, '%', 0)}</td>

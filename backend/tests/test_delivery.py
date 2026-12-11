@@ -7,7 +7,8 @@ from backend.delivery import text_stats
 
 
 def test_empty():
-    assert text_stats("") == {"words": 0, "fillers": 0, "hedges": 0, "i_count": 0, "we_count": 0, "numbers": 0}
+    assert text_stats("") == {"words": 0, "fillers": 0, "hedges": 0, "i_count": 0, "we_count": 0, "numbers": 0,
+                              "jargon": 0, "jargon_terms": []}
 
 
 def test_words():
@@ -284,6 +285,57 @@ def test_session_delivery_medians_and_dashes():
         {"delivery": {"voice": None, "face": {"on_screen_pct": 60}}},
         {},
     ]
-    assert delivery.session_delivery(ans) == {"pitch_range_st": 5.0, "trail_off_pct": 25.0, "on_screen_pct": 70.0}
-    assert delivery.session_delivery([{}]) == {"pitch_range_st": None, "trail_off_pct": None, "on_screen_pct": None}
+    assert delivery.session_delivery(ans) == {"wpm": None, "pitch_range_st": 5.0, "trail_off_pct": 25.0, "on_screen_pct": 70.0}
+    assert delivery.session_delivery([{}]) == {"wpm": None, "pitch_range_st": None, "trail_off_pct": None, "on_screen_pct": None}
     assert delivery.session_delivery([]) is None
+
+
+def test_session_delivery_wpm_median_skips_missing():
+    ans = [
+        {"delivery": {"wpm": 120}},
+        {"delivery": {"wpm": None}},
+        {"delivery": {"wpm": 141}},
+        {"delivery": {"wpm": 150}},
+        {"delivery": {}},
+        {"delivery": {"wpm": True}},  # not a number
+        {},
+    ]
+    assert delivery.session_delivery(ans)["wpm"] == 141
+    assert delivery.session_delivery(ans[:1] + ans[2:3])["wpm"] == 130  # median of 120 and 141 is 130.5, rounded
+    assert delivery.session_delivery([{"delivery": {"wpm": None}}])["wpm"] is None
+
+
+def test_text_stats_jargon():
+    s = text_stats("We leveraged the API and the CRM.")
+    assert s["jargon"] == 3 and s["jargon_terms"] == ["leverage", "API", "CRM"]
+
+
+def test_answer_delivery_merges_jargon_across_turns():
+    answers = [{"question_turn": 0, "category": "technical"}]
+    turns = [{"idx": 0, "speaker": "interviewer", "text": "How did it work?"},
+             {"idx": 1, "speaker": "candidate", "text": "We used the API and some synergy."},
+             {"idx": 2, "speaker": "interviewer", "text": "Go on."},
+             {"idx": 3, "speaker": "candidate", "text": "The API fed the CRM."}]
+    delivery.answer_delivery(answers, turns)
+    d = answers[0]["delivery"]
+    assert d["jargon"] == 4 and d["jargon_terms"] == ["API", "synergy", "CRM"]
+
+
+def test_delivery_line_jargon_only_when_some():
+    d = {"first_answer_seconds": 60, "target": None, "wpm": None, "i_count": 1, "we_count": 0, "numbers": 0,
+         "fillers": 0, "hedges": 0}
+    assert "jargon" not in delivery.delivery_line(d)
+    assert "jargon" not in delivery.delivery_line({**d, "jargon": 0})
+    assert delivery.delivery_line({**d, "jargon": 2}).endswith("0 hedges · 2 jargon")
+
+
+def test_transcript_jargon_line():
+    turns = [{"idx": 0, "speaker": "interviewer", "text": "What about the API?"},
+             {"idx": 1, "speaker": "candidate", "text": "The API used middleware."},
+             {"idx": 2, "speaker": "candidate", "text": "It worked."}]
+    assert feedback._transcript(turns).splitlines() == [
+        "[#0 Interviewer] What about the API?",
+        "[#1 Candidate] The API used middleware.",
+        "  (plain language, measured: 2 unexplained, terms: API, middleware)",
+        "[#2 Candidate] It worked.",
+    ]

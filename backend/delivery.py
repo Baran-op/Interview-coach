@@ -11,6 +11,8 @@ from pathlib import Path
 import numpy as np
 
 from .feedback import filler_words
+from .jargon import MAX_TERMS as MAX_JARGON_TERMS
+from .jargon import find_jargon
 
 # Target answer length in seconds (min, max) by question type; other types have none.
 TARGET_SECONDS: dict[str, tuple[int, int]] = {
@@ -45,7 +47,9 @@ _NUMBER_RE = re.compile(
 
 
 def text_stats(text: str) -> dict:
-    """Counts for one answer's text: words, fillers, hedges, I vs we, numbers."""
+    """Counts for one answer's text: words, fillers, hedges, I vs we, numbers, and unexplained jargon
+    (``jargon`` count, ``jargon_terms`` up to 5 distinct terms; see ``jargon.find_jargon``)."""
+    jargon, jargon_terms = find_jargon(text)
     return {
         "words": len(text.split()),
         "fillers": filler_words([text])["count"],
@@ -53,6 +57,8 @@ def text_stats(text: str) -> dict:
         "i_count": len(_I_RE.findall(text)),
         "we_count": len(_WE_RE.findall(text)),
         "numbers": len(_NUMBER_RE.findall(text)),
+        "jargon": jargon,
+        "jargon_terms": jargon_terms,
     }
 
 
@@ -506,22 +512,26 @@ def face_fields(face: dict | None, baseline: dict | None) -> dict:
 def session_delivery(answers: list[dict] | None) -> dict | None:
     """One session's delivery trend numbers from its report answers (for History).
 
-    ``pitch_range_st``, ``trail_off_pct`` and ``on_screen_pct`` are medians over the answers that have
-    the stat; each is None when no answer has it. None when there are no answers. Behaviour only.
+    ``wpm`` (top-level in each answer's delivery), ``pitch_range_st``, ``trail_off_pct`` and ``on_screen_pct`` are
+    medians over the answers that have the stat; each is None when no answer has it. None when there are no
+    answers. Computed on read (``db``), so stored reports get it without a backfill. Behaviour only.
     """
     if not answers:
         return None
 
-    def med(group: str, key: str) -> float | None:
+    def med(group: str | None, key: str) -> float | None:
         vals = []
         for a in answers:
-            src = (a.get("delivery") or {}).get(group)
+            d = a.get("delivery") or {}
+            src = d if group is None else d.get(group)
             v = src.get(key) if isinstance(src, dict) else None
             if isinstance(v, (int, float)) and not isinstance(v, bool):
                 vals.append(v)
         return round(float(np.median(vals)), 1) if vals else None
 
+    wpm = med(None, "wpm")
     return {
+        "wpm": round(wpm) if wpm is not None else None,
         "pitch_range_st": med("voice", "pitch_range_st"),
         "trail_off_pct": med("voice", "trail_off_pct"),
         "on_screen_pct": med("face", "on_screen_pct"),
@@ -542,6 +552,14 @@ def answer_turns(answer: dict, answers: list[dict], turns: list[dict]) -> list[d
         return []
     nxt = next((s for s in sorted(a["question_turn"] for a in answers if isinstance(a.get("question_turn"), int)) if s > qt), None)
     return [t for t in turns if t["speaker"] == "candidate" and t["idx"] > qt and (nxt is None or t["idx"] < nxt)]
+
+
+def _merge_terms(lists) -> list[str]:
+    """Distinct jargon terms across an answer's turns, first appearance first, at most 5."""
+    out: list[str] = []
+    for terms in lists:
+        out += [t for t in terms if t not in out]
+    return out[:MAX_JARGON_TERMS]
 
 
 def answer_delivery(answers: list[dict], turns: list[dict], audio_dir=None, voice_baseline: dict | None = None,
@@ -600,6 +618,8 @@ def answer_delivery(answers: list[dict], turns: list[dict], audio_dir=None, voic
             "i_count": total("i_count"),
             "we_count": total("we_count"),
             "numbers": total("numbers"),
+            "jargon": total("jargon"),
+            "jargon_terms": _merge_terms(s["jargon_terms"] for s in stats),
             "pauses_over_1s": pauses,
             "target": list(target) if target else None,
             "flag": flag,
@@ -621,7 +641,8 @@ def _mmss(s: float) -> str:
 
 
 def delivery_line(d: dict | None) -> str:
-    """One-line summary, e.g. ``1:12 (aim 1:00-1:30) · 138 wpm · I 6 / we 2 · 3 numbers · 2 fillers · 1 hedge``."""
+    """One-line summary, e.g. ``1:12 (aim 1:00-1:30) · 138 wpm · I 6 / we 2 · 3 numbers · 2 fillers · 1 hedge · 2 jargon``
+    (jargon only when there is some)."""
     if not d:
         return ""
     t = _mmss(d["first_answer_seconds"])
@@ -632,6 +653,8 @@ def delivery_line(d: dict | None) -> str:
     if d.get("wpm"):
         parts.append(f"{d['wpm']} wpm")
     parts += [f"I {d['i_count']} / we {d['we_count']}", plural(d["numbers"], "number"), plural(d["fillers"], "filler"), plural(d["hedges"], "hedge")]
+    if d.get("jargon"):
+        parts.append(f"{d['jargon']} jargon")
     if d.get("pauses_over_1s"):
         parts.append(plural(d["pauses_over_1s"], "long pause"))
     flags = [VOICE_FLAG_LABEL[f] for f in d.get("voice_flags") or [] if f in VOICE_FLAG_LABEL]

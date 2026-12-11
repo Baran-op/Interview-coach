@@ -71,7 +71,8 @@ def answer_seconds(turns: list[dict]) -> float | None:
 
 def _transcript(turns: list[dict], evidence: dict | None = None) -> str:
     """The transcript sent to Claude. With ``evidence`` (``voice.turn_evidence``), a candidate turn that has a
-    flat stretch gets one indented line under it; with None (or no stretches) the text is today's exactly."""
+    flat stretch gets one indented line under it; with None (or no stretches) the text is today's exactly.
+    A candidate turn with unexplained jargon gets a plain-language line (``jargon_line``) under it."""
     from . import voice
 
     lines = []
@@ -85,7 +86,19 @@ def _transcript(turns: list[dict], evidence: dict | None = None) -> str:
         lines.append(f"[#{t['idx']} {who}{secs}] {t['text']}")
         if t["speaker"] == "candidate" and (extra := voice.evidence_line(t["idx"], evidence)):
             lines.append(extra)
+        if t["speaker"] == "candidate" and (extra := jargon_line(t["text"])):
+            lines.append(extra)
     return "\n".join(lines)
+
+
+def jargon_line(text: str) -> str | None:
+    """The indented plain-language line under a candidate turn (``jargon.find_jargon``), or None with no jargon."""
+    from .jargon import find_jargon
+
+    count, terms = find_jargon(text)
+    if not count:
+        return None
+    return f"  (plain language, measured: {count} unexplained, terms: {', '.join(terms)})"
 
 
 FIX_STATUSES = ("improved", "partly", "not_yet", "not_tested")

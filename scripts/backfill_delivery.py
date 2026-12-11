@@ -3,7 +3,7 @@
     python -m scripts.backfill_delivery
 
 Every report's per-answer ``delivery`` is rebuilt from its transcript and ``data/answers/<session>/``;
-every drill attempt with audio gets its voice fields. Spoken turns with a saved WAV but no word
+every drill attempt gets its text stats (incl. jargon) and, with audio, its voice fields. Spoken turns with a saved WAV but no word
 offsets get them from Whisper (about 5 s per 80 s answer; skipped when mlx-whisper is missing), for the
 quotes under face moments and flat stretches. Face stats (from each turn's stored `face_json`) are
 combined per answer, with flags and moments, in the same passes. Flat voice stretches (``delivery.voice.sections``, PLAN-voice.md V6)
@@ -46,7 +46,13 @@ def _fill_words(session_id: str, turns: list[dict]) -> None:
 def main() -> None:
     db.init()
     reports = _reports()
-    attempts = [a for a in db.list_attempts_all() if a.get("audio_path") and a.get("result")]
+    all_attempts = [a for a in db.list_attempts_all() if a.get("result")]
+    attempts = [a for a in all_attempts if a.get("audio_path")]
+    # Text stats (incl. jargon) for every drill attempt, typed ones too; the audio passes below reuse these dicts.
+    for a in all_attempts:
+        a["result"]["delivery"] = {**(a["result"].get("delivery") or {}), **delivery.text_stats(a.get("answer_text") or "")}
+        if not a.get("audio_path"):
+            db.update_attempt_result(a["id"], a["result"])
     # Flat stretches that already carry advice are kept as they are (the advice refers to them).
     kept = {(s["id"], a.get("question_turn")): ((a.get("delivery") or {}).get("voice") or {}).get("sections")
             for s, report in reports for a in report["answers"]
