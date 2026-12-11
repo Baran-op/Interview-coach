@@ -757,3 +757,28 @@ fieldset.settings-group > legend + * { clear: both; }
 .asst-input textarea { flex: 1; resize: none; font: inherit; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
 .asst-input textarea:focus { outline: 2px solid var(--ring); outline-offset: 1px; }
 .asst-auto { flex: none; margin: 0; padding: 0 12px 10px; font-weight: 400; }
+
+/* ---------- quick practice ---------- */
+.home-side, .practice-side { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.practice-entry p { margin: 0 0 10px; }
+.practice-main .eyebrow { margin-bottom: 4px; }
+.practice-topic { font-size: 1.2rem; margin: 0 0 12px; }
+.practice-main > .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 0 0 14px; }
+.practice-own { flex: 1 1 220px; min-width: 0; }
+.practice-timer { display: flex; align-items: baseline; gap: 4px; margin: 8px 0 6px; font-variant-numeric: tabular-nums; }
+.practice-clock { font-size: 2.2rem; font-weight: 700; letter-spacing: -0.02em; }
+.practice-clock.over { text-decoration: underline dotted; text-underline-offset: 6px; }
+.practice-rec { margin-left: auto; align-self: center; }
+.practice-bar { height: 6px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); overflow: hidden; }
+.practice-bar > span { display: block; height: 100%; background: var(--text); transition: width 0.25s linear; }
+.practice-result { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
+.practice-result h3 { margin: 0; display: flex; gap: 8px; align-items: baseline; }
+.practice-result .stat .n.out-of-target { text-underline-offset: 6px; }
+.practice-audio { width: 100%; max-width: 420px; }
+.practice-transcript { white-space: pre-wrap; line-height: 1.55; margin: 6px 0 0; }
+.practice-trend { display: flex; flex-direction: column; gap: 10px; }
+.practice-spark { margin: 0; }
+.practice-spark figcaption { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.practice-topic-cell { max-width: 28ch; overflow: hidden; text-overflow: ellipsis; }
+table.sessions tr.on { background: var(--surface-2); }
+.table-scroll { overflow-x: auto; }
