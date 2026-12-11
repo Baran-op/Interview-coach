@@ -102,6 +102,17 @@ CREATE TABLE IF NOT EXISTS assistant_changes (
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS practice_attempts (
+    id TEXT PRIMARY KEY,
+    topic TEXT NOT NULL,          -- the prompt shown, or your own; '' when none
+    transcript TEXT NOT NULL,
+    seconds REAL,                 -- start to stop on the clock
+    audio_path TEXT,              -- data/answers/practice/<id>.wav
+    stats_json TEXT,              -- practice.build_stats: length, wpm, fillers, hedges, jargon, voice, face
+    tips_json TEXT,               -- 2-3 tips, only once asked for (one Claude request)
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS practice_attempts_by_time ON practice_attempts (created_at);
 CREATE INDEX IF NOT EXISTS assistant_changes_by_pack ON assistant_changes (pack_id, created_at);
 CREATE INDEX IF NOT EXISTS materials_by_pack ON materials (pack_id, position);
 CREATE INDEX IF NOT EXISTS attempts_by_question ON attempts (pack_id, question_key, created_at);
@@ -610,6 +621,65 @@ def update_report_content(session_id: str, report: dict, report_md: str) -> None
     with connect() as conn:
         conn.execute("UPDATE reports SET report_json = ?, report_md = ? WHERE session_id = ?",
                      (json.dumps(report), report_md, session_id))
+
+
+# ------------------------------------------------------ quick practice --- #
+# Kept apart from packs: never read by History, pack scores or the voice / face baselines.
+
+PRACTICE_DIR = ANSWERS_DIR / "practice"
+
+
+def _practice_row(row: sqlite3.Row) -> dict:
+    d = dict(row)
+    d["stats"] = json.loads(d.pop("stats_json")) if d.get("stats_json") else None
+    d["tips"] = json.loads(d.pop("tips_json")) if d.get("tips_json") else None
+    return d
+
+
+def add_practice(attempt_id: str, topic: str, transcript: str, seconds: float | None,
+                 audio_path: str | None, stats: dict) -> dict:
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO practice_attempts (id, topic, transcript, seconds, audio_path, stats_json, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (attempt_id, topic, transcript, seconds, audio_path, json.dumps(stats), _now_ms()),
+        )
+    return get_practice(attempt_id)
+
+
+def get_practice(attempt_id: str) -> dict | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM practice_attempts WHERE id = ?", (attempt_id,)).fetchone()
+    return _practice_row(row) if row else None
+
+
+def list_practice(limit: int = 200) -> list[dict]:
+    """Newest ``limit`` attempts, oldest first."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM (SELECT *, rowid AS r FROM practice_attempts ORDER BY created_at DESC, rowid DESC LIMIT ?)"
+            " ORDER BY created_at, r", (limit,)).fetchall()
+    return [{k: v for k, v in _practice_row(r).items() if k != "r"} for r in rows]
+
+
+def set_practice_tips(attempt_id: str, tips: list[str]) -> None:
+    with connect() as conn:
+        conn.execute("UPDATE practice_attempts SET tips_json = ? WHERE id = ?", (json.dumps(tips), attempt_id))
+
+
+def update_practice_stats(attempt_id: str, stats: dict) -> None:
+    with connect() as conn:
+        conn.execute("UPDATE practice_attempts SET stats_json = ? WHERE id = ?", (json.dumps(stats), attempt_id))
+
+
+def delete_practice(attempt_id: str) -> str | None | bool:
+    """Delete one attempt. Returns its audio path (None if it had none), False if there was no such attempt."""
+    with connect() as conn:
+        row = conn.execute("SELECT audio_path FROM practice_attempts WHERE id = ?", (attempt_id,)).fetchone()
+        if not row:
+            return False
+        conn.execute("DELETE FROM practice_attempts WHERE id = ?", (attempt_id,))
+    return row["audio_path"]
 
 
 VOICE_BASELINE_MIN = 10

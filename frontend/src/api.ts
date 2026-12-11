@@ -584,6 +584,56 @@ export interface DrillAttempt {
   created_at: number
 }
 
+// ------------------------------------------------------- quick practice --- //
+
+/** practice.build_stats: delivery stats for one quick practice answer (no scores). */
+export interface PracticeStats extends VoiceDelivery, FaceDelivery {
+  words: number
+  fillers: number
+  hedges: number
+  /** null until the backend counts jargon. */
+  jargon?: number | null
+  jargon_terms?: string[]
+  seconds: number | null
+  target_seconds: number
+  target: [number, number]
+  flag: 'short' | 'long' | null
+  wpm: number | null
+  fillers_per_min: number | null
+  hedges_per_min: number | null
+  jargon_per_min?: number | null
+  pauses_over_1s: number | null
+}
+
+export interface PracticeAttempt {
+  id: string
+  topic: string
+  transcript: string
+  seconds: number | null
+  has_audio: boolean
+  stats: PracticeStats | null
+  /** 2-3 tips, only once asked for (one Claude request). */
+  tips: string[] | null
+  created_at: number
+}
+
+export type PracticeTrendKey = 'wpm' | 'fillers_per_min' | 'jargon_per_min'
+
+export interface PracticeTrend {
+  ready: boolean
+  min: number
+  count: number
+  points: ({ id: string; created_at: number } & Record<PracticeTrendKey, number | null>)[]
+  change: Record<PracticeTrendKey, { first: number | null; latest: number | null; delta: number | null }>
+}
+
+export interface PracticeTopics {
+  topics: string[]
+  target_seconds: number
+  max_seconds: number
+  min_trend: number
+}
+
 export interface TtsSentence {
   text: string
   audio_wav_base64: string | null
@@ -791,6 +841,24 @@ export const api = {
       body: JSON.stringify({ question: a.question, category: a.category ?? '', text: a.text, seconds: a.seconds }),
     })
   },
+  practiceTopics: () => request<PracticeTopics>('/practice/topics'),
+  practiceAttempts: () => request<{ attempts: PracticeAttempt[]; trend: PracticeTrend }>('/practice/attempts'),
+  /** Transcribes the answer and returns its stats. No Claude request. */
+  practiceAttempt: async (a: { topic: string; wav: Blob; seconds: number; face?: FaceStats | null; segments?: SpeechSegment[] }) => {
+    const form = new FormData()
+    form.append('audio', a.wav, 'answer.wav')
+    form.append('topic', a.topic)
+    form.append('seconds', String(a.seconds))
+    if (a.face) form.append('face', JSON.stringify(a.face))
+    if (a.segments?.length) form.append('segments', JSON.stringify(a.segments))
+    const res = await fetch('/api/practice/attempts', { method: 'POST', body: form })
+    if (!res.ok) throw await errorFrom(res)
+    return (await res.json()) as { attempt: PracticeAttempt; trend: PracticeTrend }
+  },
+  /** One Claude request the first time; the stored tips after that. */
+  practiceTips: (id: string) => request<PracticeAttempt>(`/practice/attempts/${id}/tips`, { method: 'POST' }),
+  deletePractice: (id: string) => request<{ deleted: string }>(`/practice/attempts/${id}`, { method: 'DELETE' }),
+  practiceAudioUrl: (id: string) => `/api/practice/attempts/${id}/audio`,
   tts: (text: string, voice?: string) =>
     request<{ sentences: TtsSentence[] }>('/tts', { method: 'POST', body: JSON.stringify({ text, voice }) }),
   recordingUrl: (sessionId: string, download = false) =>

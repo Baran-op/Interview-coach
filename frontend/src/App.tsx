@@ -8,6 +8,7 @@ import History from './pages/History'
 import Drill from './pages/Drill'
 import Prep from './pages/Prep'
 import Brief from './pages/Brief'
+import Practice from './pages/Practice'
 import Assistant from './components/Assistant'
 
 type Screen =
@@ -19,9 +20,10 @@ type Screen =
   | { name: 'drill'; packId: string; q: string | null; from: string | null }
   | { name: 'prep'; packId: string }
   | { name: 'brief'; packId: string; generate: boolean }
+  | { name: 'practice' }
 
 // Tiny hash router: #/ (home), #/new (new pack), #/edit/<pack id> (a pack's Materials tab), #/interview, #/review/<session id>, #/history, #/drill/<pack id>?q=<question>[&from=<session>~<turn>~<section>], #/review/<session id>[?tab=answers|recording|voice[&q=<answer index>]],
-// #/prep/<pack id>, #/brief/<pack id>[?generate=1].
+// #/prep/<pack id>, #/brief/<pack id>[?generate=1], #/practice (quick practice, no pack).
 function fromHash(current: Screen): Screen {
   const hash = window.location.hash
   const review = hash.match(/^#\/review\/([\w-]+)(?:\?(.*))?/)
@@ -44,6 +46,7 @@ function fromHash(current: Screen): Screen {
   if (edit) return { name: 'setup', editPackId: edit[1] }
   if (hash.startsWith('#/new')) return { name: 'setup' }
   if (hash.startsWith('#/history')) return { name: 'history' }
+  if (hash.startsWith('#/practice')) return { name: 'practice' }
   if (hash.startsWith('#/interview') && current.name === 'interview') return current
   return { name: 'home' }
 }
@@ -123,6 +126,7 @@ export default function App() {
         )}
         {screen.name === 'history' && <History onStart={(pack) => go({ name: 'interview', pack }, '#/interview')} />}
         {screen.name === 'drill' && <Drill key={screen.packId} packId={screen.packId} initialQuestion={screen.q} from={screen.from} onStart={start} />}
+        {screen.name === 'practice' && <Practice />}
         {screen.name === 'prep' && <Prep key={screen.packId} packId={screen.packId} onStart={start} />}
         {screen.name === 'brief' && <Brief
             key={screen.packId}

@@ -33,7 +33,7 @@ from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field, ValidationError
 
-from . import assistant, brief, db, delivery, drill, feedback, gpu, materials, my_questions, prep, research, stt, tts, voice
+from . import assistant, brief, db, delivery, drill, feedback, gpu, materials, my_questions, practice, prep, research, stt, tts, voice
 from .categories import resolve_category
 from .face import clean_face
 from .segments import clean_segments
@@ -826,6 +826,132 @@ async def drill_attempt(pack_id: str, request: Request):
             result["delivery"] = {**result["delivery"], **face_out}
     attempt = db.add_attempt(attempt_id, pack_id, key, question, category, answer, seconds, audio_path, result)
     return {"attempt": _attempt_out(attempt), "previous": _attempt_out(previous)}
+
+
+# ------------------------------------------------------ quick practice --- #
+# A 2-minute answer on any topic, no pack. Stats are local; tips are one Claude request, only when asked.
+
+PRACTICE_MAX_MS = (practice.MAX_SECONDS + 60) * 1000  # face/segment times count from the start of the answer
+
+
+def _practice_out(a: dict | None) -> dict | None:
+    if a is None:
+        return None
+    return {k: v for k, v in a.items() if k != "audio_path"} | {"has_audio": bool(a.get("audio_path"))}
+
+
+def _practice_or_404(attempt_id: str) -> dict:
+    a = db.get_practice(attempt_id)
+    if not a:
+        raise HTTPException(404, "Practice attempt not found")
+    return a
+
+
+def _practice_stats(transcript: str, seconds: float | None, audio_path: str | None,
+                    face: dict | None, segments: list | None, words: list | None) -> dict:
+    """Stats for one practice answer from its WAV. Baselines are read (your usual voice and face from
+    interviews and drills) but practice attempts never feed them."""
+    audio_seconds = pauses = voice_stats = None
+    if audio_path:
+        wav = delivery.read_wav(audio_path)
+        if wav is not None:
+            audio_seconds = len(wav[0]) / wav[1]
+        st = delivery.audio_stats(audio_path, seconds)
+        pauses = st["pauses_over_1s"] if st else None
+        voice_stats = delivery.voice_from_wavs([audio_path])
+    stats = practice.build_stats(transcript, seconds, audio_seconds, voice_stats, db.voice_baseline(),
+                                 face, db.face_baseline() if face else None, pauses)
+    if face and segments and words and (stats.get("face") or {}).get("moments"):
+        delivery.add_quotes(stats, [{"segments": segments, "words": words}])
+    return stats
+
+
+@app.get("/practice/topics")
+async def practice_topics():
+    return {"topics": list(practice.TOPICS), "target_seconds": practice.TARGET_SECONDS,
+            "max_seconds": practice.MAX_SECONDS, "min_trend": practice.MIN_TREND}
+
+
+@app.get("/practice/attempts")
+async def practice_attempts():
+    """Every quick practice attempt (oldest first) with the wpm / fillers / jargon trend."""
+    attempts = db.list_practice()
+    return {"attempts": [_practice_out(a) for a in attempts], "trend": practice.trend(attempts)}
+
+
+@app.post("/practice/attempts")
+async def practice_attempt(request: Request):
+    """Multipart `audio` (WAV) with `topic`, `seconds` (start to stop), optional `face` and `segments`.
+    Transcribes and returns delivery stats. No Claude request."""
+    if not request.headers.get("content-type", "").startswith("multipart/form-data"):
+        raise HTTPException(415, "Send the answer as multipart/form-data with an `audio` file")
+    form = await request.form()
+    upload = form.get("audio")
+    if upload is None or isinstance(upload, str):
+        raise HTTPException(422, "Missing `audio` file")
+    if not stt.is_ready():
+        raise HTTPException(503, f"Speech recognition is not ready ({stt.state['status']})")
+    topic = practice.clean_topic(str(form.get("topic") or ""))
+    try:
+        seconds = float(str(form.get("seconds") or "") or "nan")
+    except ValueError:
+        seconds = float("nan")
+    seconds = seconds if 0 < seconds <= practice.MAX_SECONDS + 60 else None  # NaN fails both
+    audio_bytes = await upload.read()
+    try:
+        transcript = await gpu.run(stt.transcribe, audio_bytes, stt.keyword_prompt("", "", [topic] if topic else []))
+    except Exception as exc:
+        raise HTTPException(422, f"Could not read the audio: {exc}")
+    if not transcript:
+        raise HTTPException(422, "Didn't catch that. Please try again.")
+    attempt_id = db.new_attempt_id()
+    audio_path = None
+    try:
+        db.PRACTICE_DIR.mkdir(parents=True, exist_ok=True)
+        path = db.PRACTICE_DIR / f"{attempt_id}.wav"
+        await asyncio.to_thread(path.write_bytes, audio_bytes)
+        audio_path = str(path)
+    except OSError as exc:
+        log.warning("Could not save practice audio: %s", exc)
+    face = clean_face(form.get("face"), PRACTICE_MAX_MS)
+    segments = clean_segments(form.get("segments"), PRACTICE_MAX_MS) if face else None
+    # word offsets only feed the quotes under face moments, so they're found only when there is a face to quote
+    words = await _drill_words(audio_path) if audio_path and face and segments else None
+    stats = await asyncio.to_thread(_practice_stats, transcript, seconds, audio_path, face, segments, words)
+    attempt = db.add_practice(attempt_id, topic, transcript, seconds, audio_path, stats)
+    return {"attempt": _practice_out(attempt), "trend": practice.trend(db.list_practice())}
+
+
+@app.post("/practice/attempts/{attempt_id}/tips")
+async def practice_tips(attempt_id: str):
+    """2-3 tips on clarity and structure: one Claude request the first time, the stored ones after that."""
+    a = _practice_or_404(attempt_id)
+    if a.get("tips"):
+        return _practice_out(a)
+    try:
+        tips = await practice.write_tips(a["topic"], a["transcript"], a.get("stats") or {})
+    except practice.TipsError as exc:
+        raise HTTPException(502, str(exc))
+    db.set_practice_tips(attempt_id, tips)
+    return _practice_out(db.get_practice(attempt_id))
+
+
+@app.get("/practice/attempts/{attempt_id}/audio")
+async def practice_audio(attempt_id: str):
+    a = _practice_or_404(attempt_id)
+    path = Path(a["audio_path"]) if a.get("audio_path") else None
+    if not path or not path.exists():
+        raise HTTPException(404, "No audio was saved for this attempt")
+    return FileResponse(path, media_type="audio/wav")
+
+
+@app.delete("/practice/attempts/{attempt_id}")
+async def delete_practice_attempt(attempt_id: str):
+    path = db.delete_practice(attempt_id)
+    if path is False:
+        raise HTTPException(404, "Practice attempt not found")
+    _remove_files([path] if path else [])
+    return {"deleted": attempt_id}
 
 
 class ResearchIn(BaseModel):
