@@ -553,7 +553,21 @@ export interface PrepResponse {
   labels: Record<string, string>
 }
 
-export type DrillSource = 'mine' | 'starter' | 'brief' | 'report' | 'prep' | 'custom'
+export type DrillSource = 'mine' | 'starter' | 'brief' | 'plain' | 'report' | 'prep' | 'custom'
+
+/** The pack's stored "Explain it simply" questions (null before the first generation). */
+export interface PlainState {
+  created_at: number
+  count: number
+  /** True when the pack's materials changed since the questions were written. */
+  stale: boolean
+}
+
+export interface DrillQuestionsResponse {
+  questions: DrillQuestion[]
+  labels: Record<string, string>
+  plain: PlainState | null
+}
 
 export interface DrillQuestion {
   key: string
@@ -562,6 +576,8 @@ export interface DrillQuestion {
   source: DrillSource
   /** Set on your own questions (source `mine`). */
   mode?: MyQuestionMode
+  /** An "Explain it simply" question: scored with the usual criteria, tips on plain language. */
+  plain_language?: boolean
   attempts: number
   latest: number | null
   best: number | null
@@ -573,7 +589,9 @@ export interface DrillResult extends Omit<Scored, 'categories'> {
   tips: string[]
   improved: string[]
   better_answer: string
-  delivery?: (Record<string, unknown> & { seconds?: number | null }) & VoiceDelivery & FaceDelivery
+  /** Set on an "Explain it simply" attempt. */
+  plain_language?: boolean
+  delivery?: (Record<string, unknown> & { seconds?: number | null; jargon?: number; jargon_terms?: string[] }) & VoiceDelivery & FaceDelivery
 }
 
 export interface DrillAttempt {
@@ -769,14 +787,15 @@ export const api = {
   getPrep: (packId: string) => request<PrepResponse>(`/packs/${packId}/prep`),
   /** One Claude request. */
   writePrep: (packId: string) => request<PrepResponse>(`/packs/${packId}/prep`, { method: 'POST' }),
-  drillQuestions: (packId: string) =>
-    request<{ questions: DrillQuestion[]; labels: Record<string, string> }>(`/packs/${packId}/drill`),
+  drillQuestions: (packId: string) => request<DrillQuestionsResponse>(`/packs/${packId}/drill`),
+  /** One Claude request: write (or rewrite) the pack's "Explain it simply" questions. Returns the drill list. */
+  writePlainQuestions: (packId: string) => request<DrillQuestionsResponse>(`/packs/${packId}/drill/plain`, { method: 'POST' }),
   drillAttempts: (packId: string, key: string) =>
     request<{ attempts: DrillAttempt[] }>(`/packs/${packId}/drill/attempts?key=${encodeURIComponent(key)}`),
   /** One Claude request. Typed answer (`text`) or a spoken one (`wav` plus its length in seconds). */
   drillAttempt: async (
     packId: string,
-    a: { question: string; category: string | null; text?: string; wav?: Blob; seconds?: number; face?: FaceStats | null; segments?: SpeechSegment[] },
+    a: { question: string; category: string | null; text?: string; wav?: Blob; seconds?: number; face?: FaceStats | null; segments?: SpeechSegment[]; plainLanguage?: boolean },
   ) => {
     const path = `/packs/${packId}/drill/attempts`
     if (a.wav) {
@@ -787,13 +806,14 @@ export const api = {
       if (a.seconds) form.append('seconds', String(a.seconds))
       if (a.face) form.append('face', JSON.stringify(a.face))
       if (a.segments?.length) form.append('segments', JSON.stringify(a.segments))
+      if (a.plainLanguage) form.append('plain_language', '1')
       const res = await fetch(`/api${path}`, { method: 'POST', body: form })
       if (!res.ok) throw await errorFrom(res)
       return (await res.json()) as { attempt: DrillAttempt; previous: DrillAttempt | null }
     }
     return request<{ attempt: DrillAttempt; previous: DrillAttempt | null }>(path, {
       method: 'POST',
-      body: JSON.stringify({ question: a.question, category: a.category ?? '', text: a.text, seconds: a.seconds }),
+      body: JSON.stringify({ question: a.question, category: a.category ?? '', text: a.text, seconds: a.seconds, plain_language: !!a.plainLanguage }),
     })
   },
   tts: (text: string, voice?: string) =>

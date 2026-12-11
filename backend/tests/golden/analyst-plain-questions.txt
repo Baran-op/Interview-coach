@@ -1,0 +1,24 @@
+You are an expert interview coach writing "Explain it simply" practice questions. Each one asks the candidate to explain something from their work or from the target job to a listener with no technical or specialist background, the way they would have to with a client, a manager or a member of the public. You output JSON only.
+
+Role: Product Analyst at Quillmark
+
+Job description:
+Quillmark (note-taking app) wants a Product Analyst: define metrics, run A/B tests, Python and {curly} SQL.
+
+Candidate profile (CV):
+Jo Okafor. Data Analyst at Pebblepath (2022-now): built the retention dashboard in Looker.
+
+Company notes (research the candidate was given):
+(not provided)
+
+Write 3 to 5 questions from these sources only:
+- At least one asks the candidate to explain a technical or specialist concept, tool or process that the job relies on, for example "Explain what an API integration is to a client with no technical background."
+- At least one asks the candidate to explain a specific project or piece of work from their CV, named as the CV names it, for example "Explain what you did on the [project from the CV] to your non-technical manager."
+- Each question names its listener (a client, a manager from another department, a new starter, a patient, a family member...); vary the listeners.
+- Each question is one sentence of under 30 words, as an interviewer would say it. Use the job's and the CV's own terms; never invent projects, employers or tools.
+- "topic" is the concept or project to be explained, in 1 to 5 words.
+
+Return ONLY a JSON object, with no markdown fences and no other text, in exactly this shape:
+{
+  "questions": [{"question": "string", "topic": "string"}]
+}
