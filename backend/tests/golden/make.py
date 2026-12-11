@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from backend import brain, brief, drill, feedback, prep
+from backend import brain, brief, drill, feedback, plain, prep
 from backend.tests.golden.fixtures import DOCTOR, DOCTOR_BRIEF_RAW, FIXES, HISTORY, MY_QUESTIONS, PACKS, VOICE_EVIDENCE
 
 GOLDEN_DIR = Path(__file__).parent
@@ -34,6 +34,8 @@ def render_all() -> dict[str, str]:
         out[f"{name}-feedback.txt"] = feedback._system_prompt(pack)
         out[f"{name}-feedback-fixes.txt"] = feedback._system_prompt(pack, FIXES)
         out[f"{name}-drill.txt"] = drill.system_prompt(pack)
+        out[f"{name}-drill-plain.txt"] = drill.system_prompt(pack, plain_language=True)
+        out[f"{name}-plain-questions.txt"] = plain.system_prompt(pack)
         out[f"{name}-prep.txt"] = prep.system_prompt(pack)
     out["consultant-interviewer-mine.txt"] = brain.build_system_prompt(
         _with(PACKS["consultant"], my_questions=MY_QUESTIONS, my_questions_in_order=True), HISTORY)

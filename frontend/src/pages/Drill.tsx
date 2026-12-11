@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, categoryLabel, criteriaHash, reportCriteria, FACE_FLAG_LABEL, FACE_MOMENT_LABEL, VOICE_FLAG_LABEL, faceTooltip, voiceTooltip, type FaceMoment, type DrillAttempt, type DrillQuestion, type Pack, MY_QUESTIONS_MAX, MY_QUESTION_MAX_CHARS, type MyQuestion } from '../api'
+import { api, categoryLabel, criteriaHash, reportCriteria, FACE_FLAG_LABEL, FACE_MOMENT_LABEL, VOICE_FLAG_LABEL, faceTooltip, voiceTooltip, type FaceMoment, type DrillAttempt, type DrillQuestion, type DrillResult, type DrillQuestionsResponse, type Pack, type PlainState, MY_QUESTIONS_MAX, MY_QUESTION_MAX_CHARS, type MyQuestion } from '../api'
 import { InterviewerPlayer, type Speaker } from '../audio/player'
 import { TurnListener, type SpeechSegment } from '../audio/vad'
 import { encodeWav } from '../audio/wav'
@@ -15,6 +15,8 @@ interface Current {
   key: string
   question: string
   category: string | null
+  /** An "Explain it simply" question. */
+  plain: boolean
 }
 
 /** Same normalisation as backend/drill.py question_key(). */
@@ -35,6 +37,13 @@ const clock = (ms: number) => `${Math.floor(Math.round(ms / 1000) / 60)}:${Strin
 /** Moments in a drill answer: time into the answer and what you were saying; no play button, as Drill records no video. */
 const momentText = (m: FaceMoment) =>
   `${FACE_MOMENT_LABEL[m.kind]} ${clock(m.start_ms)}\u2013${clock(m.end_ms)} (${Math.max(0, Math.round((m.end_ms - m.start_ms) / 1000))} s)`
+
+/** "2 unexplained terms (API, SSO)"; null when the attempt has no jargon count. */
+function jargonText(d: DrillResult['delivery']): string | null {
+  if (typeof d?.jargon !== 'number') return null
+  const terms = (d.jargon_terms ?? []).slice(0, 5)
+  return `${d.jargon} unexplained term${d.jargon === 1 ? '' : 's'}` + (terms.length ? ` (${terms.join(', ')})` : '')
+}
 
 function fmt(n: number | null) {
   return n == null ? '–' : n.toFixed(1)
@@ -69,6 +78,9 @@ export default function Drill({ packId, initialQuestion, from = null, onStart }:
   const [pack, setPack] = useState<Pack | null>(null)
   const [questions, setQuestions] = useState<DrillQuestion[]>([])
   const [labels, setLabels] = useState<Record<string, string>>({}) // the brief's category labels
+  const [plainState, setPlainState] = useState<PlainState | null>(null)
+  const [plainBusy, setPlainBusy] = useState(false)
+  const [plainError, setPlainError] = useState<string | null>(null)
   const [current, setCurrent] = useState<Current | null>(null)
   const [attempts, setAttempts] = useState<DrillAttempt[]>([])
   const [result, setResult] = useState<{ attempt: DrillAttempt; previous: DrillAttempt | null } | null>(null)
@@ -96,14 +108,30 @@ export default function Drill({ packId, initialQuestion, from = null, onStart }:
   const player = () => (playerRef.current ??= new InterviewerPlayer())
   const speaker = (): Speaker => avatarRef.current ?? player()
 
-  const refreshQuestions = useCallback(async () => {
-    const q = await api.drillQuestions(packId)
-    setQuestions(q.questions)
+  const applyList = useCallback((q: DrillQuestionsResponse) => {
+    setQuestions(mineFirst(q.questions))
     setLabels(q.labels ?? {})
-  }, [packId])
+    setPlainState(q.plain ?? null)
+  }, [])
+
+  const refreshQuestions = useCallback(async () => {
+    applyList(await api.drillQuestions(packId))
+  }, [packId, applyList])
+
+  const writePlain = async () => {
+    setPlainBusy(true)
+    setPlainError(null)
+    try {
+      applyList(await api.writePlainQuestions(packId))
+    } catch (e) {
+      setPlainError((e as Error).message)
+    } finally {
+      setPlainBusy(false)
+    }
+  }
 
   const select = useCallback(
-    async (question: string, category: string | null, key?: string) => {
+    async (question: string, category: string | null, key?: string, plain = false) => {
       speaker().stop()
       void listenerRef.current?.cancel()
       setPhase('idle')
@@ -112,7 +140,7 @@ export default function Drill({ packId, initialQuestion, from = null, onStart }:
       setError(null)
       setNotice(null)
       const k = key ?? (await questionKey(question))
-      setCurrent({ key: k, question, category })
+      setCurrent({ key: k, question, category, plain })
       try {
         setAttempts((await api.drillAttempts(packId, k)).attempts)
       } catch (e) {
@@ -130,12 +158,11 @@ export default function Drill({ packId, initialQuestion, from = null, onStart }:
         const [p, q] = await Promise.all([api.getPack(packId), api.drillQuestions(packId)])
         if (cancelled) return
         setPack(p)
-        setQuestions(mineFirst(q.questions))
-        setLabels(q.labels ?? {})
+        applyList(q)
         if (initialQuestion) {
           const key = await questionKey(initialQuestion)
           const known = q.questions.find((x) => x.key === key)
-          await select(known?.question ?? initialQuestion, known?.category ?? null, key)
+          await select(known?.question ?? initialQuestion, known?.category ?? null, key, !!known?.plain_language)
           if (!cancelled) setFromActive(true)
         }
       } catch (e) {
@@ -145,7 +172,7 @@ export default function Drill({ packId, initialQuestion, from = null, onStart }:
     return () => {
       cancelled = true
     }
-  }, [packId, initialQuestion, select])
+  }, [packId, initialQuestion, select, applyList])
 
   // Voice and the avatar are optional extras; typing always works.
   useEffect(() => {
@@ -247,7 +274,7 @@ export default function Drill({ packId, initialQuestion, from = null, onStart }:
     setError(null)
     try {
       const face = a.wav ? (faceRef.current?.endSegment() ?? null) : null
-      const r = await api.drillAttempt(packId, { question: cur.question, category: cur.category, ...a, face })
+      const r = await api.drillAttempt(packId, { question: cur.question, category: cur.category, ...a, face, plainLanguage: cur.plain })
       setResult(r)
       setTyped('')
       setAttempts((await api.drillAttempts(packId, cur.key)).attempts)
@@ -300,6 +327,37 @@ export default function Drill({ packId, initialQuestion, from = null, onStart }:
 
   const busy = phase === 'scoring'
 
+  const questionButton = (q: DrillQuestion) => (
+    <button
+      key={q.key}
+      className={`drill-q ${current?.key === q.key ? 'on' : ''}`}
+      onClick={() => {
+        setFromActive(false)
+        void select(q.question, q.category, q.key, !!q.plain_language)
+      }}
+    >
+      <span>{q.question}</span>
+      <span className="drill-chips">
+        {q.source === 'mine' && (
+          <span className="chip" title={q.mode === 'must' ? 'One of your own questions (must ask)' : 'One of your own questions'}>
+            Yours
+          </span>
+        )}
+        {q.plain_language && (
+          <span className="chip" title="Explain it to someone with no technical background">
+            Explain simply
+          </span>
+        )}
+        {q.source === 'report' && <span className="chip">weak</span>}
+        {q.attempts > 0 && (
+          <span className="chip" title="best and latest average">
+            best {fmt(q.best)} · latest {fmt(q.latest)}
+          </span>
+        )}
+      </span>
+    </button>
+  )
+
   // "Save to my questions": appends to the pack's options.my_questions as a may-ask question (no Claude request).
   const myQuestions = pack?.options.my_questions ?? []
   const saveToMine = async () => {
@@ -327,7 +385,7 @@ export default function Drill({ packId, initialQuestion, from = null, onStart }:
       const updated = await api.updatePack(packId, { title: fresh.title, role: fresh.role, company: fresh.company, materials, options })
       setPack(updated)
       const q = await api.drillQuestions(packId).catch(() => null)
-      if (q) setQuestions(mineFirst(q.questions))
+      if (q) applyList(q)
       setMineNote({
         text: firstStation
           ? `Saved to My questions as may-ask, in station "${firstStation.name || firstStation.key}". Change it in Materials.`
@@ -349,31 +407,26 @@ export default function Drill({ packId, initialQuestion, from = null, onStart }:
       <div className="drill-body">
         <aside className="card drill-list">
           <h2>Questions</h2>
-          {questions.map((q) => (
+          {questions.filter((q) => !q.plain_language).map(questionButton)}
+          <h2 className="drill-group">Explain it simply</h2>
+          <p className="muted small">Explain a concept from the job, or your own work, to someone with no technical background.</p>
+          {questions.filter((q) => q.plain_language).map(questionButton)}
+          {(!plainState || plainState.stale) && (
             <button
-              key={q.key}
-              className={`drill-q ${current?.key === q.key ? 'on' : ''}`}
-              onClick={() => {
-                setFromActive(false)
-                void select(q.question, q.category, q.key)
-              }}
+              type="button"
+              className="small ghost drill-save-mine"
+              disabled={plainBusy}
+              title="Writes 3 to 5 questions from this pack's materials. Uses one Claude request."
+              onClick={() => void writePlain()}
             >
-              <span>{q.question}</span>
-              <span className="drill-chips">
-                {q.source === 'mine' && (
-                  <span className="chip" title={q.mode === 'must' ? 'One of your own questions (must ask)' : 'One of your own questions'}>
-                    Yours
-                  </span>
-                )}
-                {q.source === 'report' && <span className="chip">weak</span>}
-                {q.attempts > 0 && (
-                  <span className="chip" title="best and latest average">
-                    best {fmt(q.best)} · latest {fmt(q.latest)}
-                  </span>
-                )}
-              </span>
+              {plainBusy ? 'Writing questions…' : plainState ? 'Rewrite for the changed materials' : 'Suggest questions'}
             </button>
-          ))}
+          )}
+          {(!plainState || plainState.stale) && !plainBusy && (
+            <p className="muted small">{plainState ? 'The materials changed since these were written. ' : ''}Uses one Claude request.</p>
+          )}
+          {plainError && <div className="banner error">{plainError}</div>}
+          <h2 className="drill-group">Your own</h2>
           <form
             className="drill-custom"
             onSubmit={(e) => {
@@ -434,6 +487,12 @@ export default function Drill({ packId, initialQuestion, from = null, onStart }:
               )}
               <h2>{current.question}</h2>
               {current.category && <span className="chip">{labels[current.category] ?? categoryLabel(current.category)}</span>}
+              {current.plain && (
+                <>
+                  <span className="chip">Explain simply</span>
+                  <p className="muted small">Use everyday words, explain any term you need, compare it to something familiar, and check that they follow.</p>
+                </>
+              )}
               <div className="actions">
                 <button onClick={() => void playQuestion()} disabled={phase !== 'idle'}>
                   {phase === 'speaking' ? 'Speaking…' : 'Hear the question'}
@@ -484,6 +543,17 @@ export default function Drill({ packId, initialQuestion, from = null, onStart }:
                     )}
                   </h3>
                   <LengthLine d={result.attempt.result.delivery} />
+                  {result.attempt.result.plain_language && jargonText(result.attempt.result.delivery) && (
+                    <p className="small delivery-line">
+                      Jargon: <span className={result.attempt.result.delivery!.jargon! > 0 ? 'out-of-target' : ''}>{jargonText(result.attempt.result.delivery)}</span>
+                      {typeof result.previous?.result?.delivery?.jargon === 'number' && (
+                        <span className="muted">
+                          {' '}
+                          ({result.previous.result.delivery.jargon} {'\u2192'} {result.attempt.result.delivery!.jargon} since last time)
+                        </span>
+                      )}
+                    </p>
+                  )}
                   {fromActive && last && voiceComparison(last, result.attempt.result) && <p className="small">{voiceComparison(last, result.attempt.result)}</p>}
                   <div className="bars">
                     {reportCriteria(result.attempt.result).map((c) => (
@@ -586,6 +656,11 @@ export default function Drill({ packId, initialQuestion, from = null, onStart }:
                             <td title={faceTooltip(a.result?.delivery ?? {}) || undefined}>
                               {a.result?.delivery?.face?.on_screen_pct != null ? `eye contact ${Math.round(a.result.delivery.face.on_screen_pct)}%` : ''}
                             </td>
+                            {current.plain && (
+                              <td title={(a.result?.delivery?.jargon_terms ?? []).join(', ') || undefined}>
+                                {typeof a.result?.delivery?.jargon === 'number' ? `jargon ${a.result.delivery.jargon}` : ''}
+                              </td>
+                            )}
                           </tr>
                         )
                       })}

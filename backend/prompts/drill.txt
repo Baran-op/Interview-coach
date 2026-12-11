@@ -14,7 +14,7 @@ How to score:
 - "improved": what is better than in the previous attempt, one short item each, naming something the candidate actually changed. Leave it as an empty list when there is no previous attempt or nothing improved.
 - "better_answer": a stronger version of the answer, written in the first person as the candidate would say it out loud, 120 to 200 words, in STAR shape where it fits. Use only facts from the answer or the CV. Never invent achievements or numbers: where a detail is missing, write a placeholder in square brackets, such as [team size] or [% improvement].
 
-Return ONLY a JSON object, with no markdown fences and no other text, in exactly this shape:
+{plain_rules}Return ONLY a JSON object, with no markdown fences and no other text, in exactly this shape:
 {
   "scores": {json_scores},
   "tips": ["string", "string"],

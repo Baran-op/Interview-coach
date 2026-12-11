@@ -33,7 +33,7 @@ from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field, ValidationError
 
-from . import assistant, brief, db, delivery, drill, feedback, gpu, materials, my_questions, prep, research, stt, tts, voice
+from . import assistant, brief, db, delivery, drill, feedback, gpu, materials, my_questions, plain, prep, research, stt, tts, voice
 from .categories import resolve_category
 from .face import clean_face
 from .segments import clean_segments
@@ -650,7 +650,26 @@ async def drill_questions(pack_id: str):
     pack = db.get_pack(pack_id)
     if not pack:
         raise HTTPException(404, "Pack not found")
-    return {"questions": drill.questions_for_pack(pack), "labels": _labels(_current_brief(pack_id))}
+    return _drill_out(pack)
+
+
+def _drill_out(pack: dict) -> dict:
+    return {"questions": drill.questions_for_pack(pack), "labels": _labels(_current_brief(pack["id"])),
+            "plain": plain.state(pack, db.get_plain(pack["id"]))}
+
+
+@app.post("/packs/{pack_id}/drill/plain")
+async def write_plain_questions(pack_id: str):
+    """Write (or rewrite) the pack's "Explain it simply" questions from its materials. One Claude request."""
+    pack = _pack_or_404(pack_id)
+    if not materials.has_text(pack):
+        raise HTTPException(422, "Add some materials (a job description, a CV...) to the pack first")
+    try:
+        items = await plain.write(pack, brief.category_keys(_current_brief(pack_id)))
+    except plain.PlainError as exc:
+        raise HTTPException(502, str(exc))
+    db.save_plain(pack_id, plain.source_hash(pack), items)
+    return _drill_out(pack)
 
 
 def _attempt_out(a: dict | None) -> dict | None:
@@ -752,7 +771,8 @@ async def get_attempt_voice(pack_id: str, attempt_id: str):
 
 @app.post("/packs/{pack_id}/drill/attempts")
 async def drill_attempt(pack_id: str, request: Request):
-    """Multipart `audio` (WAV) with `question`, `category`, `seconds`; or JSON {question, category, text, seconds?}."""
+    """Multipart `audio` (WAV) with `question`, `category`, `seconds`; or JSON {question, category, text, seconds?}.
+    Optional `plain_language` (an "Explain it simply" question; also set when the question is one of the pack's)."""
     pack = db.get_pack(pack_id)
     if not pack:
         raise HTTPException(404, "Pack not found")
@@ -764,7 +784,7 @@ async def drill_attempt(pack_id: str, request: Request):
         if upload is None or isinstance(upload, str):
             raise HTTPException(422, "Missing `audio` file")
         face_raw, segments_raw = form.get("face"), form.get("segments")
-        fields = {k: str(form.get(k) or "") for k in ("question", "category", "seconds")}
+        fields = {k: str(form.get(k) or "") for k in ("question", "category", "seconds", "plain_language")}
         if not stt.is_ready():
             raise HTTPException(503, f"Speech recognition is not ready ({stt.state['status']})")
         audio_bytes = await upload.read()
@@ -777,7 +797,7 @@ async def drill_attempt(pack_id: str, request: Request):
             raise HTTPException(422, "Didn't catch that. Please answer again.")
     else:
         body = await request.json()
-        fields = {k: str((body or {}).get(k) or "") for k in ("question", "category", "seconds")}
+        fields = {k: str((body or {}).get(k) or "") for k in ("question", "category", "seconds", "plain_language")}
         answer = str((body or {}).get("text") or "").strip()
         if not answer:
             raise HTTPException(422, "Empty answer")
@@ -793,6 +813,7 @@ async def drill_attempt(pack_id: str, request: Request):
     current = (db.get_brief(pack_id) or {}).get("brief")  # drill scores with the pack's current brief
     category = resolve_category(fields["category"], question, brief.category_keys(current))
     key = drill.question_key(question)
+    plain_language = drill.is_plain(pack_id, key, fields["plain_language"].lower() in ("1", "true", "yes"))
     previous = (db.list_attempts(pack_id, key) or [None])[-1]
     attempt_id = db.new_attempt_id()
     audio_path = await asyncio.to_thread(_save_drill_audio, attempt_id, audio_bytes) if audio_bytes else None
@@ -800,9 +821,12 @@ async def drill_attempt(pack_id: str, request: Request):
         if audio_path:
             # word offsets are found alongside the scoring request (V4): the flat stretches and face quotes use them
             result, words = await asyncio.gather(
-                drill.score(pack, question, category, answer, seconds, previous, current), _drill_words(audio_path))
+                drill.score(pack, question, category, answer, seconds, previous, current,
+                            plain_language=plain_language),
+                _drill_words(audio_path))
         else:
-            result, words = await drill.score(pack, question, category, answer, seconds, previous, current), []
+            result, words = await drill.score(pack, question, category, answer, seconds, previous, current,
+                                              plain_language=plain_language), []
     except drill.DrillError as exc:
         if audio_path:
             Path(audio_path).unlink(missing_ok=True)

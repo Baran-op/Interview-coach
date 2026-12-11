@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 
 from . import brief as brief_mod
-from . import claude_json, db, delivery, materials, prep
+from . import claude_json, db, delivery, materials, plain, prep
 from .feedback import _score
 
 log = logging.getLogger("interview-coach.drill")
@@ -100,15 +100,19 @@ def own_questions(pack: dict) -> list[dict]:
 
 
 def assemble_questions(pack: dict, reports: list[dict], attempts: list[dict],
-                       prep_sheet: dict | None = None, brief: dict | None = None) -> list[dict]:
-    """Your own questions (`my_questions`), starters, weak report questions, prep questions, then custom
-    questions that have attempts.
+                       prep_sheet: dict | None = None, brief: dict | None = None,
+                       plain_items: list[dict] | None = None) -> list[dict]:
+    """Your own questions (`my_questions`), starters, "Explain it simply" questions, weak report questions,
+    prep questions, then custom questions that have attempts.
 
     `attempts` is the pack's attempts, oldest first. Each entry gets `key`, the attempt count and
     the latest and best attempt averages (None until there is one). `prep_sheet` is the pack's
-    saved prep sheet, whose likely questions come in with source `prep`.
+    saved prep sheet, whose likely questions come in with source `prep`. `plain_items` is the pack's
+    stored plain-language questions (source `plain`, `plain_language: True`); a custom question whose
+    attempts were scored as plain language keeps the flag.
     """
-    candidates = own_questions(pack) + starter_questions(pack, brief) + weak_report_questions(reports) + prep.drill_questions(prep_sheet)
+    candidates = (own_questions(pack) + starter_questions(pack, brief) + plain.drill_questions(plain_items)
+                  + weak_report_questions(reports) + prep.drill_questions(prep_sheet))
     by_key: dict[str, list[dict]] = {}
     for a in attempts:
         by_key.setdefault(a["question_key"], []).append(a)
@@ -123,6 +127,8 @@ def assemble_questions(pack: dict, reports: list[dict], attempts: list[dict],
             seen.add(a["question_key"])
             out.append({"key": a["question_key"], "question": a["question"],
                         "category": a.get("category"), "source": "custom"})
+            if (a.get("result") or {}).get("plain_language"):
+                out[-1]["plain_language"] = True
     for q in out:
         mine = by_key.get(q["key"], [])
         scores = [s for s in (_avg(a) for a in mine) if s is not None]
@@ -156,8 +162,9 @@ def schema(brief: dict | None = None) -> dict:
 SCHEMA = schema(None)
 
 
-def system_prompt(pack: dict, brief: dict | None = None) -> str:
-    """`brief` is the pack's current brief; None renders today's prompt exactly."""
+def system_prompt(pack: dict, brief: dict | None = None, plain_language: bool = False) -> str:
+    """`brief` is the pack's current brief; None renders today's prompt exactly. `plain_language` (an
+    "Explain it simply" question) adds `prompts/drill_plain.txt`; without it the prompt is unchanged."""
     context = (brief_mod.legacy_context(materials.legacy_slots(pack)) if brief is None
                else brief_mod.scoring_context(brief))
     scoring = brief_mod.scoring_values(brief)
@@ -166,6 +173,7 @@ def system_prompt(pack: dict, brief: dict | None = None) -> str:
         "company": pack.get("company") or "the company",
         "context": context,
         **{k: scoring[k] for k in ("criteria_block", "n_criteria", "json_scores")},
+        "plain_rules": (PROMPTS_DIR / "drill_plain.txt").read_text(encoding="utf-8") if plain_language else "",
     }
     text = (PROMPTS_DIR / "drill.txt").read_text(encoding="utf-8")
     for k, v in values.items():
@@ -195,14 +203,15 @@ def user_prompt(question: str, category: str, answer: str, seconds: float | None
 
 
 def build_result(raw: dict, answer: str, seconds: float | None, brief: dict | None = None,
-                 category: str | None = None) -> dict:
+                 category: str | None = None, plain_language: bool = False) -> dict:
     """Coerce Claude's JSON: clamp scores, average locally, attach local text stats (with the target
-    length for the question's category, and a short / long flag) and the rubric."""
+    length for the question's category, and a short / long flag) and the rubric. A plain-language
+    ("Explain it simply") attempt also gets `plain_language: True`."""
     criteria = brief_mod.criteria_keys(brief)
     target = brief_mod.targets((brief or brief_mod.default_brief())["categories"]).get(category)
     scores = {c: _score((raw.get("scores") or {}).get(c)) for c in criteria}
     stamp = brief_mod.stamp(brief)
-    return {
+    out = {
         "scores": scores,
         "average": round(sum(scores.values()) / len(criteria), 1),
         "criteria": stamp["criteria"],
@@ -213,18 +222,23 @@ def build_result(raw: dict, answer: str, seconds: float | None, brief: dict | No
         "delivery": {**delivery.text_stats(answer), "seconds": seconds, "target": list(target) if target else None,
                      "flag": delivery.length_flag(seconds, target)},
     }
+    if plain_language:
+        out["plain_language"] = True
+    return out
 
 
 async def score(pack: dict, question: str, category: str, answer: str,
-                seconds: float | None, previous: dict | None, brief: dict | None = None) -> dict:
-    """One Claude request, scored with the pack's current brief rubric (`brief`; None: the default)."""
+                seconds: float | None, previous: dict | None, brief: dict | None = None,
+                plain_language: bool = False) -> dict:
+    """One Claude request, scored with the pack's current brief rubric (`brief`; None: the default).
+    `plain_language`: an "Explain it simply" question (same criteria, plain-language tips)."""
     model = os.environ.get("FEEDBACK_MODEL") or os.environ.get("INTERVIEWER_MODEL") or None
     try:
         raw = await claude_json.ask_json(
-            system_prompt(pack, brief), user_prompt(question, category, answer, seconds, previous), schema(brief), model)
+            system_prompt(pack, brief, plain_language), user_prompt(question, category, answer, seconds, previous), schema(brief), model)
     except claude_json.ClaudeJSONError as exc:
         raise DrillError(str(exc)) from exc
-    return build_result(raw, answer, seconds, brief, category)
+    return build_result(raw, answer, seconds, brief, category, plain_language)
 
 
 def questions_for_pack(pack: dict) -> list[dict]:
@@ -235,4 +249,13 @@ def questions_for_pack(pack: dict) -> list[dict]:
             reports.append(r)
     record = db.get_prep(pack["id"])
     current = (db.get_brief(pack["id"]) or {}).get("brief")
-    return assemble_questions(pack, reports, db.list_attempts(pack["id"]), (record or {}).get("sheet"), current)
+    return assemble_questions(pack, reports, db.list_attempts(pack["id"]), (record or {}).get("sheet"), current,
+                              (db.get_plain(pack["id"]) or {}).get("questions"))
+
+
+def is_plain(pack_id: str, key: str, flagged: bool = False) -> bool:
+    """An attempt is plain language when the page says so or its question is one of the pack's stored
+    "Explain it simply" questions."""
+    if flagged:
+        return True
+    return any(question_key(q["question"]) == key for q in (db.get_plain(pack_id) or {}).get("questions") or [])

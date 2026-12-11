@@ -150,7 +150,7 @@ def _drill_client(client, monkeypatch, order):
 
     from backend import drill, gpu, stt
 
-    async def fake_score(pack, question, category, answer, seconds, previous, current):
+    async def fake_score(pack, question, category, answer, seconds, previous, current, plain_language=False):
         order.append("score-start")
         await asyncio.sleep(0.05)
         order.append("score-end")
@@ -201,7 +201,7 @@ def test_drill_attempt_too_short_has_no_sections_and_a_failed_score_keeps_no_fil
                     files={"audio": ("a.wav", short, "audio/wav")})
     assert r.status_code == 200 and r.json()["attempt"]["result"]["delivery"]["voice"] is None
 
-    async def failing(*a):
+    async def failing(*a, **kw):
         raise drill.DrillError("no")
 
     monkeypatch.setattr(drill, "score", failing)
