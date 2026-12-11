@@ -15,6 +15,9 @@ recognition, voice and avatar are open-source models running on your machine.
 - **Recording and review**: session playback with question markers, transcript and a
   scored report (relevance, STAR structure, specificity, evidence, filler words, model answers).
 - **Packs and history**: re-run the same interview and track your scores over time.
+- **Plain language**: unexplained acronyms and jargon are counted per answer, and Drill has
+  "Explain it simply" questions to practise explaining technical work to a non-technical listener.
+- **Quick practice**: a 2-minute talk on any topic from Home, no pack needed, with delivery stats and a trend.
 - **Timed interviews** and difficulty / style options.
 - **Private**: runs on localhost, data stays in `data/` on your machine. Only the text of
   your interview goes to Claude.
@@ -175,7 +178,7 @@ The chips under each interviewer message show the expression tags parsed from th
   - **Summary**: the report summary (**Read more** when long), the comparison with your previous attempt,
     "Since last time", filler words and average answer length;
   - **Answers**: for each main question scores from 1 to 5 on relevance, structure
-    (STAR), specificity and evidence, with a small video pinned beside them so **Play from** works, and delivery tiles (length against the target for the question type, words per minute, I vs we, numbers, fillers, hedges, long pauses, voice flags: flat, lively or trailing off, against your own usual, and eye contact) with tips and a stronger model answer;
+    (STAR), specificity and evidence, with a small video pinned beside them so **Play from** works, and delivery tiles (length against the target for the question type, words per minute, I vs we, numbers, fillers, hedges, jargon (unexplained acronyms and buzzwords, with the terms named; a term counts as explained when "which", "that", "meaning", "i.e." or a bracket follows within 12 words), long pauses, voice flags: flat, lively or trailing off, against your own usual, and eye contact) with tips and a stronger model answer;
   - **Recording & transcript**: the recording with Q1, Q2… markers that jump to each question, and the transcript (click a line to jump there);
   - **Voice**: see below;
   - a **Download** menu for the recording (.webm) and the report (.md), and **Delete** under **⋯**.
@@ -267,7 +270,7 @@ deletes the brief and goes back to today's standard interview.
   - a "By question type" table (type, answers, first, latest and best score; partial sessions
     left out). Each scored answer carries a category (intro, motivation, behavioural, technical,
     case, role-play, logistics, other) and a competency, shown as a chip on the Review page;
-  - a collapsed "Delivery over time" table (median pitch range, trailing-off share and eye contact per session;
+  - a collapsed "Delivery over time" table (median pace in wpm, pitch range, trailing-off share and eye contact per session;
     partial sessions left out, a dash where a session has no voice or face data);
   - a table of every session: overall score, each criterion, filler words and average
     answer length.
@@ -293,6 +296,18 @@ deletes the brief and goes back to today's standard interview.
   The attempt list shows each average, its change since the previous attempt, pitch range and eye contact.
   With the Setup face toggle on and the face model installed, Drill opens the camera (small self-view for framing; released when you leave the page) and
   adds eye contact, flags and timed moments (time into the answer plus what you were saying, no play button: Drill records no video) to spoken attempts. If the camera is denied, Drill carries on without it.
+- **Explain it simply** (Drill): **Suggest questions** writes 3-5 questions from your CV and job materials, such
+  as explaining a concept from the job or a CV project to a non-technical listener (one Claude request per pack, cached;
+  **Rewrite** appears when the materials change). They are labelled "Explain simply", scored with the pack's usual
+  criteria, with tips on jargon, analogies and checking understanding, and the result shows the jargon count and its
+  change since the previous attempt. When an interview answer about technical work uses jargon, the report's tips
+  name the terms and how to say them plainly (scores never change for it).
+- **Quick practice** (Home, `#/practice`): no pack needed. Take a random topic, shuffle, or type your own, and talk
+  for about 2 minutes (timer against 2:00, stops at 4:00). You get delivery stats straight away: length, wpm,
+  fillers, hedges and jargon (each also per minute), voice and, with the face toggle on, eye contact. **Get 2-3 tips**
+  costs one Claude request and is stored. After 3 attempts a trend shows wpm, fillers and jargon per minute.
+  Practice attempts live in their own table and never enter pack scores, History or the voice/face baselines
+  (they only read them).
 - The Markdown report download ends with the full, timestamped transcript.
 
 ### The assistant
@@ -381,13 +396,20 @@ those words automatically.
 | DELETE | `/packs/{id}/brief` | Back to the standard interview (the default brief) |
 | GET | `/packs/{id}/history`, `/history` | Finished sessions with overall and per-criterion scores (`criteria`, plus `criteria_hash`, `criteria_names` and `category_labels` from each report's own rubric), fillers and answer length |
 | GET | `/sessions/{id}/turns` | Stored transcript |
-| GET | `/packs/{id}/drill` | Drill questions: `{questions:[{key, question, category, source: starter/brief/report/prep/custom, attempts, latest, best}], labels}` (starters, or with a brief "Tell me about yourself." when it opens with it plus the first likely question of each category, or one per station; then report questions averaging 2.5 or less, the prep sheet's likely questions, then your own). `labels`: the brief's category labels |
+| GET | `/packs/{id}/drill` | Drill questions: `{questions:[{key, question, category, source: starter/brief/plain/report/prep/custom, plain_language?, attempts, latest, best}], labels, plain}` (starters, or with a brief "Tell me about yourself." when it opens with it plus the first likely question of each category, or one per station; then the "Explain it simply" questions, report questions averaging 2.5 or less, the prep sheet's likely questions, then your own). `labels`: the brief's category labels; `plain`: `{created_at, count, stale}` or null |
+| POST | `/packs/{id}/drill/plain` | Write or rewrite the pack's "Explain it simply" questions (one Claude request); returns the same shape as GET `/packs/{id}/drill`. 422 when the pack has no materials |
 | GET | `/packs/{id}/prep` | The pack's prep sheet: `{prep: {likely_questions, gaps, stories, questions_to_ask} or null, created_at, stale, labels}`; `stale` is true when the materials (with no brief) or the brief changed since it was written |
 | POST | `/packs/{id}/prep` | Write or rewrite the prep sheet (one Claude request, no tools); returns the same shape. With a brief it is written from the brief and its candidate facts: likely questions start from the brief's, gaps are the brief's competencies, STAR stories only when a category's answer shape uses STAR, questions to ask only when the interview ends with them |
-| POST | `/packs/{id}/drill/attempts` | Score one answer (one Claude request): multipart `audio` (WAV) + `question`, `category`, `seconds`, or JSON `{question, category, text, seconds?}`. Returns `{attempt, previous}`; the attempt's `result` has `scores`, `average`, `tips`, `improved`, `better_answer`, `delivery` (with `voice`, `voice_flags`, `voice_usual` when audio was sent, and `face`, `face_flags`, `face_usual` when the multipart also has `face`; optional `segments` give the quotes. Times in `face` and `segments` count from the start of the answer). With audio, `delivery.voice.sections` lists the answer's flat stretches (same objects as a report's, no advice, `advice_ok` false); word offsets are found beside the scoring request |
+| POST | `/packs/{id}/drill/attempts` | Score one answer (one Claude request): multipart `audio` (WAV) + `question`, `category`, `seconds`, or JSON `{question, category, text, seconds?}`; optional `plain_language` (`"1"` or a bool, also inferred for the pack's stored plain questions) switches the tips to plain language. Returns `{attempt, previous}`; the attempt's `result` has `scores`, `average`, `tips`, `improved`, `better_answer`, `delivery` (with `voice`, `voice_flags`, `voice_usual` when audio was sent, and `face`, `face_flags`, `face_usual` when the multipart also has `face`; optional `segments` give the quotes. Times in `face` and `segments` count from the start of the answer). With audio, `delivery.voice.sections` lists the answer's flat stretches (same objects as a report's, no advice, `advice_ok` false); word offsets are found beside the scoring request |
 | GET | `/packs/{id}/drill/attempts/{attempt}/audio` | A drill answer's saved WAV (range requests supported). 404 without audio |
 | GET | `/packs/{id}/drill/attempts/{attempt}/voice` | Same shape as a turn's `/voice`, without segments or words (not kept for drill attempts); `sections` are the ones stored with the attempt |
 | GET | `/packs/{id}/drill/attempts?key=` | That question's attempts, oldest first |
+| GET | `/practice/topics` | Quick practice: `{topics, target_seconds, max_seconds, min_trend}` |
+| GET | `/practice/attempts` | Every practice attempt, oldest first, plus `trend` |
+| POST | `/practice/attempts` | Multipart `audio` (WAV) + `topic`, `seconds`, optional `face`, `segments`: transcribes and returns `{attempt, trend}` with delivery stats only (no Claude request). 503 while speech recognition loads |
+| POST | `/practice/attempts/{id}/tips` | 2-3 tips on clarity and structure: one Claude request the first time, the stored tips after |
+| GET | `/practice/attempts/{id}/audio` | The attempt's saved WAV |
+| DELETE | `/practice/attempts/{id}` | Delete the attempt and its WAV |
 | POST | `/assistant` | `{messages: [{role: user/assistant, text}], page: "#/…", auto_apply?: false}` → NDJSON stream of `{type: text}`, `{type: change, change}`, `{type: navigate, hash}`, `{type: error, message}`, `{type: done}` (uses the Claude plan) |
 | GET | `/assistant/changes` | `?pack_id=` recent assistant changes `{id, pack_id, kind: pack/brief, summary, status: proposed/applied/discarded/undone, diff: [{field, before, after}]}` |
 | POST | `/assistant/changes/{id}/apply`, `/discard`, `/undo` | Apply or discard a suggested change, or undo an applied one; 409 with the reason when it can't (already done, the pack changed since, a live interview, a frozen rubric) |
