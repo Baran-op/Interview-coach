@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interview coach</title>
+<meta name="claude:search" content="A mock job interview practice room. You paste a job description, your CV and company notes, then a Claude interviewer with an illustrated face asks one tailored question at a time, follows up on vague answers and can speak its lines aloud while you type or dictate. At the end it writes a scored feedback report with STAR structure ratings, model answers, filler-word counts and top fixes, and keeps a history of past scores. Also known as an interview simulator or interview prep coach.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#12141a);--ink:light-dark(#16181d,#eceef2);--soft:light-dark(#5b6170,#a3a9b6);
+--line:light-dark(#e3e5ea,#2a2e38);--card:light-dark(#f5f6f8,#1a1d25);
+--coral:#ff5a3c;--coralInk:#1b0e0b;--deep:light-dark(#1f2a44,#0b1020);--deepInk:#f3f5fa;
+--mint:light-dark(#0f8a6a,#3fd1a7);--skin:#f3c7a6;--hair:#2b2220}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Manrope,Inter,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(30px,4.5vw,44px);font-weight:800}
+h2{font-size:clamp(22px,3vw,30px);font-weight:800}
+h3{font-size:18px;font-weight:700}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+header.band{background:var(--coral);color:var(--coralInk);padding-block:18px}
+header .wrap{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}
+header p{margin:4px 0 0;font-size:15px}
+nav{display:flex;gap:6px;flex-wrap:wrap}
+nav a{color:var(--coralInk);text-decoration:none;font-weight:600;padding:10px 14px;border-radius:999px;min-height:44px;display:inline-flex;align-items:center}
+nav a[aria-current=page]{background:var(--coralInk);color:#fff}
+nav a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid var(--mint);outline-offset:2px}
+button{font:600 16px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:0;background:var(--ink);color:var(--bg);cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border:1.5px solid var(--line)}
+button.hot{background:var(--coral);color:var(--coralInk)}
+button:disabled{opacity:.45;cursor:not-allowed}
+label{display:block;font-weight:600;font-size:15px;margin-bottom:6px}
+input,textarea,select{font:16px/1.45 Inter,sans-serif;width:100%;padding:11px 12px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink)}
+textarea{resize:vertical}
+.hint{color:var(--soft);font-size:14px;margin:4px 0 0}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+[hidden]{display:none!important}
+section.view{display:none}section.view.on{display:block}
+
+/* interview */
+.room{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(16px,3vw,36px);align-items:start}
+@media(max-width:860px){.room{grid-template-columns:minmax(0,1fr)}}
+.stage{background:var(--deep);color:var(--deepInk);border-radius:20px;padding:18px;position:sticky;top:12px}
+@media(max-width:860px){.stage{position:static}}
+.stage svg{width:100%;height:auto;display:block;border-radius:14px}
+.who{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:12px 2px 6px;font-size:15px}
+.who b{font-family:Manrope,sans-serif}
+.cap{font-size:17px;line-height:1.5;min-height:3em;margin:6px 2px 12px}
+.prog{height:8px;background:rgba(255,255,255,.14);border-radius:9px;overflow:hidden}
+.prog i{display:block;height:100%;background:var(--coral);width:0;transition:width .4s}
+.stage .row{margin-top:14px}
+.stage button.ghost{color:var(--deepInk);border-color:rgba(255,255,255,.25)}
+.log{display:flex;flex-direction:column;gap:12px;margin:0 0 16px}
+.msg{padding:12px 14px;border-radius:14px;max-width:92%;white-space:pre-wrap}
+.msg small{display:block;font-size:13px;color:var(--soft);margin-bottom:2px;font-weight:600}
+.msg.i{background:var(--card);align-self:flex-start;border-top-left-radius:4px}
+.msg.y{background:light-dark(#ffe6e0,#3a1f19);align-self:flex-end;border-top-right-radius:4px}
+.msg.wait{color:var(--soft)}
+.ans{border:1.5px solid var(--line);border-radius:14px;padding:12px;background:var(--bg)}
+.ans textarea{border:0;padding:4px;min-height:120px}
+.ans .row{justify-content:space-between;border-top:1px solid var(--line);padding-top:10px;margin-top:6px}
+.mic.on{background:var(--coral);color:var(--coralInk)}
+.clock{font-variant-numeric:tabular-nums;color:var(--soft);font-size:14px}
+.note{font-size:13px;color:var(--soft);margin:10px 0 0}
+.err{color:light-dark(#b3261e,#ff8a80);font-size:15px;margin:8px 0 0}
+
+/* setup */
+.setup{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px 28px}
+@media(max-width:760px){.setup{grid-template-columns:minmax(0,1fr)}}
+.setup .full{grid-column:1/-1}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px}
+.packs{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.packs button{font-weight:500}
+
+/* review */
+.score{display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px 28px;align-items:center;background:var(--deep);color:var(--deepInk);border-radius:20px;padding:clamp(18px,3vw,32px)}
+@media(max-width:600px){.score{grid-template-columns:minmax(0,1fr)}}
+.big{font:800 clamp(64px,10vw,104px)/0.9 Manrope,sans-serif;color:var(--coral)}
+.big span{font-size:.35em;color:var(--deepInk);opacity:.7}
+.stats{display:flex;flex-wrap:wrap;gap:10px 28px;margin-top:12px;font-size:15px}
+.stats b{font:800 22px Manrope,sans-serif;display:block}
+.fixes{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:22px 0}
+.fixes div{background:var(--card);border-radius:14px;padding:14px 16px}
+.fixes b{font:800 26px Manrope,sans-serif;color:var(--coral);display:block}
+.qa{border-top:1px solid var(--line);padding:20px 0}
+.qa h3{margin-bottom:8px}
+.bars{display:grid;gap:6px;margin:12px 0;max-width:560px}
+.bar{display:grid;grid-template-columns:7.5em minmax(0,1fr) 2em;gap:10px;align-items:center;font-size:14px}
+.bar s{display:block;height:10px;background:var(--card);border-radius:6px;overflow:hidden;text-decoration:none}
+.bar s i{display:block;height:100%;background:var(--mint);border-radius:6px}
+.bar s i.lo{background:var(--coral)}
+details{background:var(--card);border-radius:12px;padding:10px 14px;margin-top:10px}
+summary{cursor:pointer;font-weight:600;min-height:28px}
+.hist{display:grid;gap:8px;margin-top:12px}
+.hrow{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr) 3em;gap:12px;align-items:center;font-size:15px}
+.hrow s{height:14px;background:var(--card);border-radius:7px;overflow:hidden;text-decoration:none;display:block}
+.hrow s i{display:block;height:100%;background:var(--coral)}
+.empty{background:var(--card);border-radius:16px;padding:28px;text-align:center;color:var(--soft)}
+
+/* avatar moods */
+#face .mouth{transform-origin:200px 222px;transition:transform .15s}
+#face.talk .mouth{animation:talk .22s infinite alternate}
+@keyframes talk{from{transform:scaleY(.4)}to{transform:scaleY(1.25)}}
+#face .bl,#face .br{transition:transform .3s}
+#face[data-mood=curious] .bl{transform:translateY(-9px) rotate(-6deg);transform-origin:165px 150px}
+#face[data-mood=serious] .bl{transform:rotate(6deg) translateY(3px);transform-origin:165px 150px}
+#face[data-mood=serious] .br{transform:rotate(-6deg) translateY(3px);transform-origin:235px 150px}
+#face .pupil{transition:transform .3s}
+#face[data-mood=thinking] .pupil{transform:translate(5px,-5px)}
+#face .sm{display:none}#face[data-mood=smile] .sm{display:inline}#face[data-mood=smile] .flat{display:none}
+#head{transform-origin:200px 300px}
+#face.nod #head{animation:nod .7s 2}
+@keyframes nod{50%{transform:rotate(0) translateY(7px)}}
+#face .lid{transform-origin:0 158px;transform:scaleY(0);animation:blink 5s infinite}
+@keyframes blink{0%,94%,100%{transform:scaleY(0)}97%{transform:scaleY(1)}}
+@media(prefers-reduced-motion:reduce){#face *{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <div><h1>Interview coach</h1><p>Practise with a Claude interviewer, then get a scored report.</p></div>
+  <nav aria-label="Views"><a href="#setup">Setup</a><a href="#interview">Interview</a><a href="#review">Review</a></nav>
+</div></header>
+
+<main class="band"><div class="wrap">
+
+<section class="view" id="v-interview">
+  <div class="room">
+    <div class="stage">
+      <svg id="face" viewBox="0 0 400 330" data-mood="smile" role="img" aria-label="The interviewer">
+        <defs><linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2d3b5e"/><stop offset="1" stop-color="#1a2440"/></linearGradient></defs>
+        <rect width="400" height="330" fill="url(#wall)"/>
+        <rect x="270" y="30" width="96" height="120" rx="6" fill="#3a4a72"/><rect x="280" y="40" width="76" height="100" rx="3" fill="#ff5a3c" opacity=".85"/>
+        <circle cx="318" cy="80" r="20" fill="#ffd2c6" opacity=".7"/>
+        <rect x="24" y="60" width="16" height="190" rx="8" fill="#22305a"/><ellipse cx="32" cy="58" rx="34" ry="22" fill="#3fa98d" opacity=".8"/>
+        <g id="head">
+          <path d="M90 330 C100 262 150 246 200 246 C250 246 300 262 310 330Z" fill="#283554"/>
+          <path d="M170 248 L200 290 L230 248Z" fill="#f4f1ec"/>
+          <rect x="182" y="210" width="36" height="44" rx="10" fill="#e3b08f"/>
+          <ellipse cx="200" cy="160" rx="68" ry="80" fill="var(--skin)"/>
+          <path d="M200 160 m-68 0 a68 80 0 0 0 68 80 l0 -160 a68 80 0 0 0 -68 80Z" fill="#000" opacity=".05"/>
+          <path d="M130 150 C126 92 160 70 202 70 C246 70 276 96 270 150 C262 118 240 104 200 104 C168 104 142 116 130 150Z" fill="var(--hair)"/>
+          <ellipse cx="132" cy="168" rx="9" ry="15" fill="#e8b693"/><ellipse cx="268" cy="168" rx="9" ry="15" fill="#e8b693"/>
+          <rect class="bl" x="148" y="140" width="34" height="7" rx="3.5" fill="var(--hair)"/>
+          <rect class="br" x="218" y="140" width="34" height="7" rx="3.5" fill="var(--hair)"/>
+          <ellipse cx="165" cy="164" rx="11" ry="8" fill="#fff"/><ellipse cx="235" cy="164" rx="11" ry="8" fill="#fff"/>
+          <g class="pupil"><circle cx="165" cy="165" r="5.5" fill="#2a1d16"/><circle cx="235" cy="165" r="5.5" fill="#2a1d16"/></g>
+          <g class="lid"><rect x="152" y="154" width="26" height="18" fill="var(--skin)"/><rect x="222" y="154" width="26" height="18" fill="var(--skin)"/></g>
+          <path d="M200 172 C196 190 194 196 204 197" stroke="#c98d6c" stroke-width="3" fill="none" stroke-linecap="round"/>
+          <g class="mouth">
+            <path class="flat" d="M182 220 Q200 224 218 220" stroke="#8c3b2f" stroke-width="5" fill="none" stroke-linecap="round"/>
+            <path class="sm" d="M178 214 Q200 236 222 214 Q200 226 178 214Z" fill="#8c3b2f"/>
+          </g>
+        </g>
+        <rect x="0" y="300" width="400" height="30" fill="#c98a5a"/><rect x="0" y="300" width="400" height="5" fill="#e0a476"/>
+      </svg>
+      <div class="who"><span><b id="iname">Maya</b>, <span id="irole">interviewer</span></span><span id="qcount">Question 1 of 5</span></div>
+      <div class="prog"><i id="pbar"></i></div>
+      <p class="cap" id="caption" aria-live="polite"></p>
+      <div class="row">
+        <button class="ghost" id="b-voice" aria-pressed="true" hidden>Voice on</button>
+        <button class="ghost" id="b-repeat" hidden>Repeat question</button>
+        <button class="hot" id="b-end">End and get feedback</button>
+      </div>
+    </div>
+    <div>
+      <div class="log" id="log"></div>
+      <form class="ans" id="ansForm">
+        <label for="answer">Your answer</label>
+        <textarea id="answer" placeholder="Answer as you would out loud. Aim for situation, task, action and result."></textarea>
+        <div class="row">
+          <div class="row"><button type="button" class="ghost mic" id="b-mic" hidden>Dictate</button><span class="clock" id="clock">0:00</span></div>
+          <button type="submit" id="b-send">Send answer</button>
+        </div>
+      </form>
+      <p class="err" id="ierr" hidden></p>
+      <p class="note" id="sampleNote">Sample role and opening question shown. Change them on the Setup tab.</p>
+      <p class="note" id="noClaude" hidden>Claude can't be reached from this view, so the interviewer can't reply here. Open the page on claude.ai to practise.</p>
+    </div>
+  </div>
+</section>
+
+<section class="view" id="v-setup">
+  <form id="setupForm" class="setup">
+    <div class="full"><h2>Set up the interview</h2><p class="hint">The interviewer tailors every question to these. Everything stays in this browser except the interview text sent to Claude.</p>
+      <div class="packs" id="packs"></div></div>
+    <div><label for="role">Role</label><input id="role" required></div>
+    <div><label for="company">Company</label><input id="company"></div>
+    <div><label for="jd">Job description</label><textarea id="jd" rows="9"></textarea></div>
+    <div><label for="cv">Your CV or profile</label><textarea id="cv" rows="9"></textarea></div>
+    <div class="full"><label for="notes">Company notes</label><textarea id="notes" rows="3" placeholder="Mission, products, recent news, values"></textarea></div>
+    <div class="full opts">
+      <div><label for="type">Interview type</label><select id="type"><option>Behavioural</option><option>Technical</option><option>Mixed</option><option>Case</option></select></div>
+      <div><label for="n">Main questions</label><select id="n"><option>3</option><option selected>5</option><option>7</option><option>10</option></select></div>
+      <div><label for="diff">Difficulty</label><select id="diff"><option>Junior</option><option selected>Mid-level</option><option>Senior</option></select></div>
+      <div><label for="style">Interviewer style</label><select id="style"><option>Friendly</option><option selected>Neutral</option><option>Tough</option></select></div>
+      <div><label for="iname-in">Interviewer name</label><input id="iname-in" value="Maya"></div>
+    </div>
+    <div class="full row"><button class="hot" type="submit" id="b-start">Start interview</button><button class="ghost" type="button" id="b-save">Save as pack</button><span class="hint" id="saved"></span></div>
+  </form>
+</section>
+
+<section class="view" id="v-review">
+  <div id="rev"></div>
+  <h2 style="margin-top:36px">Your progress</h2>
+  <div id="hist"></div>
+</section>
+
+</div></main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const KEY='ic-state-v1';
+const SAMPLE={role:'Product analyst',company:'Northwind Health',
+ jd:'We are hiring a product analyst to own metrics for our patient booking app. You will define KPIs, run A/B tests, build dashboards in SQL and Looker, and partner with product managers to decide what to build next. 2+ years in analytics, strong SQL, clear communication with non-technical teams.',
+ cv:'Data analyst at a regional retailer, 3 years. Built the weekly sales dashboard used by 40 store managers. Ran a checkout A/B test that lifted conversion 4%. SQL, Python, Tableau. BSc Economics.',
+ notes:'Digital health company, mission: make care easy to book. Launched video consults last year.',
+ type:'Behavioural',n:'5',diff:'Mid-level',style:'Neutral',iname:'Maya'};
+const fresh=()=>({pack:{...SAMPLE},sample:true,msgs:[{r:'i',t:"[smile] Hi, I'm Maya, thanks for making time today. [Q1] [curious] To start, tell me about a time your analysis changed what a team decided to build or ship.",at:Date.now()}],ended:false,report:null,history:[],packs:[],voice:true});
+let S;
+const load=()=>{try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+
+const TAGS=/\[(neutral|smile|thinking|nod|curious|serious|END|Q\d+)\]/gi;
+const clean=t=>t.replace(TAGS,'').replace(/\s{2,}/g,' ').trim();
+const moodOf=t=>{const m=[...t.matchAll(/\[(neutral|smile|thinking|nod|curious|serious)\]/gi)];return m.length?m[m.length-1][1].toLowerCase():'neutral'};
+const qNum=()=>{let q=0;for(const m of S.msgs)if(m.r==='i')for(const x of m.t.matchAll(/\[Q(\d+)\]/gi))q=Math.max(q,+x[1]);return q||1};
+
+let sample=null,tts=null,dict=null,busy=false;
+
+/* views */
+const VIEWS=['interview','setup','review'];
+function route(){
+  let v=location.hash.slice(1);if(!VIEWS.includes(v))v='interview';
+  for(const x of VIEWS)$('v-'+x).classList.toggle('on',x===v);
+  document.querySelectorAll('nav a').forEach(a=>{if(a.getAttribute('href')==='#'+v)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+  if(v==='review')renderReview();
+}
+window.addEventListener('hashchange',route);
+
+/* interview render */
+function renderRoom(){
+  const p=S.pack;
+  $('iname').textContent=p.iname||'Maya';
+  $('irole').textContent=(p.style||'Neutral').toLowerCase()+' interviewer'+(p.company?' at '+p.company:'');
+  $('log').innerHTML=S.msgs.map(m=>`<div class="msg ${m.r}"><small>${m.r==='i'?esc(p.iname||'Interviewer'):'You'}</small>${esc(m.r==='i'?clean(m.t):m.t)}</div>`).join('')+(busy?`<div class="msg i wait"><small>${esc(p.iname||'Interviewer')}</small>Thinking…</div>`:'');
+  const last=[...S.msgs].reverse().find(m=>m.r==='i');
+  $('caption').textContent=last?clean(last.t):'';
+  $('face').dataset.mood=last?moodOf(last.t):'smile';
+  const n=+p.n||5,q=Math.min(qNum(),n);
+  $('qcount').textContent=S.ended?'Interview finished':`Question ${q} of ${n}`;
+  $('pbar').style.width=(S.ended?100:Math.round((q-1)/n*100))+'%';
+  $('sampleNote').hidden=!S.sample;
+  $('b-send').disabled=busy||S.ended||!sample;
+  $('answer').disabled=S.ended;
+  $('b-end').disabled=busy||!S.msgs.some(m=>m.r==='y');
+  $('b-end').textContent=S.ended&&S.report?'See feedback':'End and get feedback';
+  $('b-voice').textContent=S.voice?'Voice on':'Voice off';$('b-voice').setAttribute('aria-pressed',S.voice);
+  $('log').lastElementChild?.scrollIntoView({block:'nearest'});
+}
+
+function sysPrompt(){
+  const p=S.pack;
+  return `You are ${p.iname||'Maya'}, a ${p.style.toLowerCase()} interviewer${p.company?' at '+p.company:''} hiring for ${p.role}.
+Job description: ${p.jd||'(not given)'}
+Candidate profile: ${p.cv||'(not given)'}
+Company notes: ${p.notes||'(none)'}
+Interview type: ${p.type}. Level: ${p.diff}. Ask ${p.n} main questions in total.
+Rules:
+- Ask ONE question at a time. Speak naturally, at most 3 sentences per turn.
+- Ground questions in the job description requirements and the candidate's real experience.
+- If an answer is vague, ask at most 2 follow-ups (numbers, their own role, the outcome), then move on.
+- Never give feedback or coaching during the interview.
+- Start every sentence with one expression tag: [neutral] [smile] [thinking] [nod] [curious] [serious].
+- When you ask a NEW main question, put [Q<number>] just before it, e.g. [Q2]. Do not add it to follow-ups.
+- After the last main question is answered, thank them, invite their questions, answer briefly, then end your final turn with [END].
+Reply with only your next spoken turn, nothing else.`;
+}
+function convo(){
+  const out=[{role:'user',content:sysPrompt()+'\n\nBegin: greet the candidate and ask your first question.'}];
+  for(const m of S.msgs)out.push({role:m.r==='i'?'assistant':'user',content:m.t});
+  return out;
+}
+
+let speakSeq=0;
+async function say(text){
+  const face=$('face');const mood=moodOf(text);face.dataset.mood=mood;
+  if(mood==='nod'){face.classList.remove('nod');void face.getBBox();face.classList.add('nod')}
+  if(!tts||!S.voice)return;
+  const id=++speakSeq;face.classList.add('talk');
+  try{await tts.speak(clean(text).slice(0,2000),{voice:'airy'})}catch(e){if(e?.code==='not_granted'){tts=null;$('b-voice').hidden=true}}
+  if(id===speakSeq)face.classList.remove('talk');
+}
+
+async function ask(){
+  if(!sample)return;
+  busy=true;$('ierr').hidden=true;renderRoom();
+  try{
+    const r=await sample(convo(),{cache:false});
+    const t=(r.text||'').trim();
+    S.msgs.push({r:'i',t,at:Date.now()});
+    if(/\[END\]/i.test(t))S.ended=true;
+    save();busy=false;renderRoom();startClock();say(t);
+  }catch(e){
+    busy=false;renderRoom();
+    const er=$('ierr');er.hidden=false;
+    er.textContent=e?.code==='rate_limited'?'Claude is busy right now. Wait a minute, then send again.':e?.code==='not_granted'?'Claude access was not allowed for this page.':'The interviewer could not reply. Try sending again.';
+    throw e;
+  }
+}
+
+$('ansForm').addEventListener('submit',async ev=>{
+  ev.preventDefault();
+  const a=$('answer').value.trim();if(!a||busy||S.ended)return;
+  if(dictOn)stopDict();
+  const last=[...S.msgs].reverse().find(m=>m.r==='i');
+  S.msgs.push({r:'y',t:a,secs:Math.round((Date.now()-(last?.at||Date.now()))/1000)});
+  S.sample=false;$('answer').value='';save();
+  const n=S.msgs.length;
+  try{await ask()}catch(e){if(S.msgs.length===n){S.msgs.pop();$('answer').value=a;save();renderRoom()}}
+});
+$('answer').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.metaKey||e.ctrlKey))$('ansForm').requestSubmit()});
+
+$('b-repeat').addEventListener('click',()=>{const l=[...S.msgs].reverse().find(m=>m.r==='i');if(l)say(l.t)});
+$('b-voice').addEventListener('click',()=>{S.voice=!S.voice;if(!S.voice&&tts){tts.stop?.();$('face').classList.remove('talk')}save();renderRoom()});
+$('b-end').addEventListener('click',async()=>{
+  if(S.ended&&S.report){location.hash='review';return}
+  S.ended=true;save();tts?.stop?.();renderRoom();location.hash='review';
+});
+
+/* clock */
+let clockT=null;
+function startClock(){
+  clearInterval(clockT);
+  clockT=setInterval(()=>{const l=[...S.msgs].reverse().find(m=>m.r==='i');if(!l)return;const s=Math.max(0,Math.round((Date.now()-l.at)/1000));$('clock').textContent=`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`},1000);
+}
+
+/* dictation */
+let dictOn=false,base='';
+function stopDict(){dictOn=false;dict?.stop().catch(()=>{});$('b-mic').classList.remove('on');$('b-mic').textContent='Dictate'}
+$('b-mic').addEventListener('click',()=>{
+  if(!dict)return;
+  if(dictOn){stopDict();return}
+  base=$('answer').value;if(base&&!/\s$/.test(base))base+=' ';
+  dict.start().catch(e=>{stopDict();if(e?.code==='not_granted'){$('b-mic').hidden=true}});
+  dictOn=true;$('b-mic').classList.add('on');$('b-mic').textContent='Stop dictating';
+});
+
+/* setup */
+const F=['role','company','jd','cv','notes','type','n','diff','style'];
+function fillForm(p){for(const k of F)$(k).value=p[k]??'';$('iname-in').value=p.iname||'Maya'}
+function readForm(){const p={};for(const k of F)p[k]=$(k).value.trim();p.iname=$('iname-in').value.trim()||'Maya';return p}
+function renderPacks(){
+  $('packs').innerHTML=S.packs.length?'<span class="hint">Saved packs:</span>'+S.packs.map((p,i)=>`<button type="button" class="ghost" data-i="${i}">${esc(p.role)}${p.company?' · '+esc(p.company):''}</button>`).join(''):'';
+}
+$('packs').addEventListener('click',e=>{const b=e.target.closest('button[data-i]');if(b){fillForm(S.packs[+b.dataset.i]);$('saved').textContent='Pack loaded.'}});
+$('b-save').addEventListener('click',()=>{
+  const p=readForm();if(!p.role){$('role').focus();return}
+  const i=S.packs.findIndex(x=>x.role===p.role&&x.company===p.company);
+  if(i>=0)S.packs[i]=p;else S.packs.push(p);
+  save();renderPacks();$('saved').textContent='Saved in this browser.';
+});
+$('setupForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  if(!sample){$('saved').textContent='Claude is not available in this view.';return}
+  S.pack=readForm();S.msgs=[];S.ended=false;S.report=null;S.sample=false;save();
+  location.hash='interview';
+  try{await ask()}catch(er){}
+});
+
+/* review */
+const FILL=/\b(um+|uh+|erm|like|you know|basically|actually|sort of|kind of|i mean)\b/gi;
+const transcript=()=>S.msgs.map(m=>(m.r==='i'?'Interviewer: '+clean(m.t):'Candidate: '+m.t)).join('\n\n');
+async function makeReport(){
+  const box=$('rev');
+  box.innerHTML='<div class="empty"><h3>Writing your feedback…</h3><p>Claude is scoring each answer against the job description.</p></div>';
+  const p=S.pack;
+  const prompt=`You are an expert interview coach. Score this mock interview for the role of ${p.role}${p.company?' at '+p.company:''} (${p.diff}, ${p.type}).
+Job description: ${p.jd||'(not given)'}
+Candidate profile: ${p.cv||'(not given)'}
+
+Transcript:
+${transcript()}
+
+Rubric, each 1-5: relevance (answers the question, fits the role), structure (clear STAR: situation, task, action, result), specificity (concrete details, their own role), evidence (numbers, outcomes).
+Group follow-ups with the main question they belong to. Be candid and concrete.
+Return ONLY JSON: {"overall_score": number 0-100, "summary": "2-3 sentences", "answers":[{"question":"short","answer_summary":"1 sentence","scores":{"relevance":n,"structure":n,"specificity":n,"evidence":n},"better_answer":"a stronger model answer in first person, 80-140 words, using the candidate's real background","tips":["..."]}], "top_fixes":["three short, actionable fixes"]}`;
+  try{
+    const r=await sample.json(prompt);
+    const ys=S.msgs.filter(m=>m.r==='y');
+    const fill=ys.map(m=>m.t.match(FILL)||[]).flat();
+    r.filler={count:fill.length,examples:[...new Set(fill.map(x=>x.toLowerCase()))].slice(0,5)};
+    r.avg=ys.length?Math.round(ys.reduce((a,m)=>a+(m.secs||0),0)/ys.length):0;
+    r.date=new Date().toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});
+    r.role=p.role;r.company=p.company;
+    S.report=r;S.history.push({date:r.date,role:p.role,company:p.company,score:Math.round(+r.overall_score||0)});
+    save();renderReview();
+  }catch(e){
+    box.innerHTML=`<div class="empty"><h3>The report could not be written</h3><p>${e?.code==='rate_limited'?'Claude is busy. Wait a minute and try again.':'Something went wrong while scoring.'}</p><button class="hot" id="b-retry">Try again</button></div>`;
+    $('b-retry').onclick=makeReport;
+  }
+}
+const sc=v=>Math.max(0,Math.min(5,+v||0));
+function renderReview(){
+  const box=$('rev'),r=S.report;
+  if(!r){
+    const answered=S.msgs.some(m=>m.r==='y');
+    box.innerHTML=`<div class="empty"><h3>${answered?'Ready to score this interview':'No report yet'}</h3><p>${answered?`You have answered ${S.msgs.filter(m=>m.r==='y').length} question${S.msgs.filter(m=>m.r==='y').length>1?'s':''}. Claude will score each answer and write model answers.`:'Answer at least one question, then end the interview to get a scored report.'}</p>${answered&&sample?'<button class="hot" id="b-score">Write my feedback</button>':''}</div>`;
+    $('b-score')?.addEventListener('click',()=>{S.ended=true;save();makeReport()});
+  }else{
+    const A=Array.isArray(r.answers)?r.answers:[];
+    const K=[['relevance','Relevance'],['structure','STAR structure'],['specificity','Specificity'],['evidence','Evidence']];
+    box.innerHTML=`<div class="score"><div class="big">${esc(Math.round(+r.overall_score||0))}<span>/100</span></div>
+      <div><h2>${esc(r.role||'')}${r.company?' at '+esc(r.company):''}</h2><p>${esc(r.summary||'')}</p>
+      <div class="stats"><span><b>${A.length}</b>answers scored</span><span><b>${esc(r.avg)}s</b>average answer time</span><span><b>${esc(r.filler?.count??0)}</b>filler words${r.filler?.examples?.length?' ('+esc(r.filler.examples.join(', '))+')':''}</span></div></div></div>
+      <h2 style="margin-top:28px">Fix these first</h2>
+      <div class="fixes">${(r.top_fixes||[]).slice(0,3).map((f,i)=>`<div><b>${i+1}</b>${esc(f)}</div>`).join('')}</div>
+      <div class="row" style="margin-bottom:8px"><button class="ghost" id="b-copy">Copy report as Markdown</button><button class="ghost" id="b-again">Practise this role again</button><span class="hint" id="copied"></span></div>
+      ${A.map(a=>`<div class="qa"><h3>${esc(a.question)}</h3><p class="hint">${esc(a.answer_summary||'')}</p>
+        <div class="bars">${K.map(([k,l])=>{const v=sc(a.scores?.[k]);return `<div class="bar"><span>${l}</span><s><i class="${v<3?'lo':''}" style="width:${v*20}%"></i></s><b>${v}/5</b></div>`}).join('')}</div>
+        ${(a.tips||[]).length?`<ul>${a.tips.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}
+        <details><summary>Stronger model answer</summary><p>${esc(a.better_answer||'')}</p></details></div>`).join('')}
+      <details><summary>Full transcript</summary><p style="white-space:pre-wrap">${esc(transcript())}</p></details>`;
+    $('b-copy').onclick=()=>{navigator.clipboard.writeText(md(r)).then(()=>$('copied').textContent='Copied.',()=>$('copied').textContent='Copy was blocked.')};
+    $('b-again').onclick=()=>{S.msgs=[];S.ended=false;S.report=null;save();location.hash='interview';ask().catch(()=>{})};
+  }
+  const H=S.history;
+  $('hist').innerHTML=H.length?`<div class="hist">${H.slice(-12).map(h=>`<div class="hrow"><span>${esc(h.date)} · ${esc(h.role)}</span><s><i style="width:${Math.max(0,Math.min(100,h.score))}%"></i></s><b>${esc(h.score)}</b></div>`).join('')}</div>`:'<div class="empty" style="margin-top:12px">Your scores appear here after each interview, so you can see yourself improve.</div>';
+}
+function md(r){
+  const A=r.answers||[];
+  return `# Interview feedback: ${r.role}${r.company?' at '+r.company:''}\n${r.date}\n\n**Overall: ${Math.round(+r.overall_score||0)}/100**\n\n${r.summary||''}\n\n- Average answer: ${r.avg}s\n- Filler words: ${r.filler?.count??0}\n\n## Fix these first\n${(r.top_fixes||[]).map((f,i)=>`${i+1}. ${f}`).join('\n')}\n\n`+
+  A.map(a=>`## ${a.question}\n${a.answer_summary||''}\n\nRelevance ${sc(a.scores?.relevance)}/5 · Structure ${sc(a.scores?.structure)}/5 · Specificity ${sc(a.scores?.specificity)}/5 · Evidence ${sc(a.scores?.evidence)}/5\n\n${(a.tips||[]).map(t=>'- '+t).join('\n')}\n\n**Stronger answer:** ${a.better_answer||''}\n`).join('\n')+`\n## Transcript\n\n${transcript()}\n`;
+}
+
+/* boot */
+function start(data){
+  S=(data&&data.msgs)?data:(load()||fresh());
+  S.history??=[];S.packs??=[];S.voice??=true;
+  window.claude?.hot?.snapshot?.(()=>S);
+  fillForm(S.pack);renderPacks();renderRoom();route();startClock();
+  const use=window.claude?.use;
+  if(!use){$('noClaude').hidden=false;$('b-send').disabled=true;return}
+  use('sample').then(s=>{sample=s;if(!s){$('noClaude').hidden=false}renderRoom();if(location.hash==='#review')renderReview()});
+  use('tts').then(t=>{tts=t;if(t){$('b-voice').hidden=false;$('b-repeat').hidden=false;t.onState?.(({state})=>{if(state!=='speaking')$('face').classList.remove('talk')})}});
+  use('dictation').then(d=>{dict=d;if(!d)return;$('b-mic').hidden=false;
+    d.onPartial(({text})=>{if(dictOn)$('answer').value=base+text});
+    d.onFinal(({text})=>{if(dictOn){base+=text+' ';$('answer').value=base}});
+    d.onState(({state})=>{if(state==='idle'&&dictOn){dictOn=false;$('b-mic').classList.remove('on');$('b-mic').textContent='Dictate'}});
+  });
+}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>
